@@ -1,0 +1,815 @@
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Users,
+  Plus,
+  ArrowRightLeft,
+  UserRound,
+  Moon,
+  Sun,
+  ChevronDown,
+  ChevronRight,
+  UserPlus,
+  ReceiptText,
+  History,
+  Wallet,
+  ArrowRight,
+  Copy,
+  Download,
+  X,
+  Check,
+  PartyPopper,
+  Send,
+  Coins,
+} from "lucide-react";
+import Entry from "./Entry";
+import { api, card } from "./cards";
+import "./style.css";
+if (import.meta.env.PROD && "serviceWorker" in navigator)
+  navigator.serviceWorker.register("/sw.js");
+const money = (n) => "$" + Math.abs(n).toLocaleString("en-US");
+const date = (x) =>
+  new Date(x).toLocaleString("zh-TW", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Taipei",
+  });
+const icons = {
+  food: "🍕",
+  drink: "🧋",
+  stay: "🏡",
+  ride: "🛵",
+  paper: "✏️",
+  other: "📦",
+  play: "🤿",
+  shop: "🛍️",
+};
+const groups = [
+  { id: "demo1", name: "墾丁三天兩夜" },
+  { id: "demo2", name: "週五慶生會" },
+  ...JSON.parse(localStorage.groups || "[]"),
+];
+const invite = new URLSearchParams(location.search).get("join");
+function Art() {
+  return (
+    <svg
+      className="art"
+      viewBox="0 0 410 210"
+      fill="none"
+      stroke="#153d34"
+      strokeWidth="3.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <ellipse
+        fill="#66cfa9"
+        stroke="none"
+        cx="220"
+        cy="187"
+        rx="102"
+        ry="10"
+      />
+      <path
+        strokeDasharray="6 9"
+        strokeWidth="2"
+        d="M0 144Q101 186 93 113T49 109T164 75M319 113Q380 145 420 42"
+      />
+      <path d="M180 138q-1 33-40 27M223 135l22 24 18-9" strokeWidth="6" />
+      <path
+        fill="#ff815d"
+        d="M151 159l-6 23-37-13q0-25 20-23l9 11zM254 149l16-13q23 0 17 17l-28 16z"
+      />
+      <path stroke="white" d="M115 168l26 9M266 161l17-10" />
+      <path d="M158 97Q119 110 111 76M260 86Q310 98 314 59" strokeWidth="5" />
+      <g fill="#fffdf4">
+        <path d="M110 82q-20-2-14-12l5-1q-8-15 1-16l8 12q8-8 9 4l-3 10zM307 61q-10-14-2-17l5 3q4-24 11-15l-1 13q13-9 13 2l-13 15z" />
+        <g transform="rotate(10 212 97)">
+          <path d="M156 39q0-16 15-16h82q15 0 15 15v111l-14-9-14 10-14-10-14 10-14-10-14 10-14-10-14 10z" />
+          <path
+            d="M177 44h41m14 0h13m-68 74h32m13 0h21"
+            stroke="#80daba"
+            strokeWidth="6"
+          />
+          <path d="M187 71v8m48-8v8" strokeWidth="8" />
+          <path fill="#ff846b" d="M198 82h26q-12 32-26 0Z" />
+          <path stroke="#ff9e81" strokeWidth="7" d="M174 88h10m55 0h10" />
+        </g>
+      </g>
+      {[
+        [61, 45, -21],
+        [349, 131, 23],
+      ].map(([x, y, r]) => (
+        <g
+          key={x}
+          transform={"translate(" + x + " " + y + ") rotate(" + r + ")"}
+        >
+          <ellipse fill="#ffac49" cx="-5" rx="22" ry="24" />
+          <ellipse fill="#ffdb65" rx="21" ry="24" />
+          <text
+            y="9"
+            textAnchor="middle"
+            strokeWidth="1"
+            fill="#163f35"
+            fontSize="26"
+            fontWeight="bold"
+          >
+            $
+          </text>
+        </g>
+      ))}
+      <path
+        fill="#fff9c0"
+        d="M126 19q0 15 14 16-14 1-14 16 0-15-14-16 14-1 14-16ZM363 39q0 20 16 20-16 0-16 20 0-20-16-20 16 0 16-20ZM66 164l5 9 9 4-9 4-5 10-4-10-10-4 10-4z"
+      />
+    </svg>
+  );
+}
+function App() {
+  const [group] = useState(
+    groups.find((x) => x.id === (invite || localStorage.current)) || groups[0],
+  );
+  const [g, set] = useState(),
+    [cats, catalog] = useState([]),
+    [page, go] = useState("群組"),
+    [modal, show] = useState(
+      invite && !groups.some((x) => x.id === invite) ? "加入群組" : "",
+    ),
+    [item, pick] = useState(),
+    [busy, lock] = useState(false),
+    [msg, say] = useState(""),
+    [dark, theme] = useState(localStorage.theme === "dark"),
+    [party, celebrate] = useState(false),
+    [tone, style] = useState("可愛"),
+    [text, write] = useState(""),
+    [amount, pay] = useState("");
+  const request = (path = "", body, method) =>
+    api("g/" + group.id + (path ? "/" + path : ""), body, method, group.secret);
+  function toast(t) {
+    say(t);
+    clearTimeout(window.timer);
+    window.timer = setTimeout(() => say(""), 3000);
+  }
+  async function run(fn) {
+    if (busy) return;
+    lock(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      lock(false);
+    }
+  }
+  function refresh(data) {
+    if (g?.outstanding && !data.outstanding) {
+      celebrate(true);
+      setTimeout(() => celebrate(false), 3000);
+    }
+    set(data);
+  }
+  useEffect(() => {
+    run(async () => {
+      catalog(await api("catalog"));
+      set(await request());
+    });
+  }, []);
+  useEffect(() => {
+    if (!g || busy || modal) return;
+    let live = true;
+    const sync = () =>
+      request()
+        .then((d) => {
+          if (live && d.revision > g.revision) refresh(d);
+        })
+        .catch(() => {});
+    sync();
+    const timer = setInterval(sync, 7000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [g, modal, busy]);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    localStorage.theme = dark ? "dark" : "light";
+  }, [dark]);
+  useEffect(() => {
+    const key = (e) => {
+      if (e.key === "Escape") show("");
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [busy]);
+  if (!g)
+    return (
+      <center className="p-16">
+        {busy ? "正在翻開帳本…" : "無法連線，請確認網路"}
+        <br />
+        <button
+          onClick={() => {
+            localStorage.removeItem("current");
+            location.href = "/";
+          }}
+        >
+          重新載入
+        </button>
+      </center>
+    );
+  function switchTo(x) {
+    localStorage.current = x.id;
+    location.href = "/";
+  }
+  const names = Object.fromEntries(g.members.map((m) => [m.id, m.name]));
+  const line = (t) =>
+    names[t.from] + " → " + names[t.to] + " " + money(t.amount);
+  const lines = g.outstanding ? g.transfers.map(line) : ["全部結清，債見！"];
+  const copy = (s) =>
+    run(async () => {
+      await navigator.clipboard.writeText(s);
+      toast("已複製，可以貼到 LINE 囉！");
+    });
+  function save(path, body, method) {
+    run(async () => {
+      const r = await request(path, { ...body, revision: g.revision }, method);
+      show("");
+      refresh(await request());
+      toast(r.message);
+    });
+  }
+  function open(title, x) {
+    pick(x);
+    show(title);
+    pay(x?.amount || "");
+    write("");
+    style("可愛");
+  }
+  function nav(title) {
+    if (title === "記帳") open("新增帳目");
+    else if (title === "群組" && page === title) show("我的群組");
+    else go(title);
+  }
+  const menu = [
+    ["群組", Users],
+    ["記帳", Plus],
+    ["結算", ArrowRightLeft],
+    ["我的", UserRound],
+  ];
+  const avatar = (m, i) => (
+    <span key={m.id} className={"avatar a" + (i % 4)} title={m.name}>
+      {Array.from(m.name).at(-1)}
+    </span>
+  );
+  const balance = (m) =>
+    g.net[m.id] > 0 ? "應收回" : g.net[m.id] < 0 ? "應付出" : "已平衡";
+  const inviteLink = location.origin + "/?join=" + g.id;
+  const summary = g.name + " 結算";
+  const settle = page === "結算";
+  const me = g.members.find((m) => m.id === g.me);
+  const balances = (
+    <section>
+      <h2>
+        <Wallet />
+        成員淨額<small className="ml-auto">{g.members.length} 人</small>
+      </h2>
+      {g.members.map((m, i) => (
+        <div key={m.id} className="row">
+          {avatar(m, i)}
+          <strong>
+            {m.name}
+            {m.id === g.me && <small>（我）</small>}
+          </strong>
+          <div
+            className={
+              "ml-auto text-right " + (g.net[m.id] < 0 ? "red" : "green")
+            }
+          >
+            <b>
+              {g.net[m.id] > 0 ? "+" : g.net[m.id] < 0 ? "−" : ""}
+              {money(g.net[m.id])}
+            </b>
+            <small>{balance(m)}</small>
+          </div>
+        </div>
+      ))}
+      {!settle && (
+        <button className="btn mint mt-4 w-full" onClick={() => go("結算")}>
+          查看結算 <ArrowRight />
+        </button>
+      )}
+    </section>
+  );
+  return (
+    <>
+      <header>
+        <div className="wrap flex items-center">
+          <button className="brand" onClick={() => go("群組")}>
+            <img src="/icon-192.png" />
+            債見<span>!</span>
+          </button>
+          <nav>
+            {menu.map(([t, I]) => (
+              <button
+                key={t}
+                className={page === t ? "active" : ""}
+                onClick={() => nav(t)}
+              >
+                <I />
+                {t}
+              </button>
+            ))}
+          </nav>
+          <button
+            className="round ml-auto"
+            aria-label="切換深淺色"
+            onClick={() => theme(!dark)}
+          >
+            {dark ? <Sun /> : <Moon />}
+          </button>
+          <button className="ml-3" onClick={() => go("我的")}>
+            {avatar(me, g.members.indexOf(me))}
+          </button>
+        </div>
+      </header>
+      <main className="wrap">
+        <div className="top">
+          <button className="title" onClick={() => show("我的群組")}>
+            <span>
+              {g.id === "demo1" ? "🏝️" : g.id === "demo2" ? "🎂" : "🌱"}
+            </span>
+            {g.name}
+            <ChevronDown />
+          </button>
+          <div className="stack ml-auto">
+            {g.members.slice(0, 5).map(avatar)}
+          </div>
+          <button className="btn" onClick={() => show("邀請成員")}>
+            <UserPlus />
+            邀請
+          </button>
+        </div>
+        <div className="hero">
+          <Art />
+          <div className="relative">
+            <div className="flex gap-2 items-center font-bold">
+              <Coins />
+              群組未結清總額
+            </div>
+            <div
+              className="amount"
+              style={
+                g.outstanding >= 1000000
+                  ? { fontSize: "clamp(18px,4.5vw,34px)" }
+                  : {}
+              }
+            >
+              <span>NT$</span> {g.outstanding.toLocaleString("en-US")}
+            </div>
+            <div className="flex items-center gap-2 font-semibold text-sm">
+              <span className="dot" />
+              {g.outstanding
+                ? "距離結清還有 " + g.transfers.length + " 筆"
+                : "全部結清，債見！"}
+            </div>
+          </div>
+          <button className="btn coral" onClick={() => open("新增帳目")}>
+            <Plus />
+            新增帳目
+          </button>
+        </div>
+        <div className="cols">
+          <div className="space-y-5 min-w-0">
+            {page === "群組" ? (
+              <section>
+                <h2>
+                  <ReceiptText />
+                  群組帳目<small>{g.expenses.length} 筆</small>
+                  <button
+                    className="sub ml-auto"
+                    onClick={() => show("修改紀錄")}
+                  >
+                    <History />
+                    修改紀錄
+                  </button>
+                </h2>
+                {!g.expenses.length && <p>還沒有帳目，來記第一筆吧！</p>}
+                {g.expenses.map((e) => (
+                  <button
+                    key={e.id}
+                    className="row w-full text-left"
+                    onClick={() => open("帳目明細", e)}
+                  >
+                    <span className={"icon " + e.categoryId}>
+                      {icons[e.categoryId]}
+                    </span>
+                    <div>
+                      <strong>{e.name}</strong>
+                      <small>
+                        {names[e.payer]} 付款 ·{" "}
+                        {e.shares.filter((s) => s.weight).length} 人分攤
+                      </small>
+                    </div>
+                    <div className="ml-auto text-right">
+                      <b>{money(e.total)}</b>
+                      <small>{date(e.created)}</small>
+                    </div>
+                    <ChevronRight />
+                  </button>
+                ))}
+                <div className="row">
+                  支出合計
+                  <b className="ml-auto">
+                    NT{money(g.expenses.reduce((s, e) => s + e.total, 0))}
+                  </b>
+                </div>
+              </section>
+            ) : settle ? (
+              <section>
+                <h2>
+                  <ArrowRightLeft />
+                  轉帳清單
+                </h2>
+                {!g.outstanding && <p>沒有待還款項 🎉</p>}
+                {g.transfers.map((t, i) => (
+                  <div className="row flex-wrap" key={i}>
+                    <strong className="mr-auto">{line(t)}</strong>
+                    <button
+                      className="chip"
+                      onClick={() => open("溫柔催款", t)}
+                    >
+                      提醒
+                    </button>
+                    <button
+                      className="btn mint"
+                      onClick={() => open("記錄還款", t)}
+                    >
+                      已還款
+                    </button>
+                  </div>
+                ))}
+                <div className="flex flex-wrap gap-2 mt-4">
+                  <button
+                    className="btn"
+                    onClick={() => copy([summary, ...lines].join("\n"))}
+                  >
+                    <Copy />
+                    複製結算文字
+                  </button>
+                  <button className="btn" onClick={() => card(summary, lines)}>
+                    <Download />
+                    下載結算圖卡
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <section>
+                <h2>
+                  <UserRound />
+                  我的信用徽章
+                </h2>
+                <p>
+                  {me.name} · {balance(me)} {money(g.net[g.me])}
+                </p>
+                {["秒還達人", "墊錢天使", "結清王"].map((t, i) => (
+                  <div className="row" key={t}>
+                    <span className="text-3xl">{["⚡", "😇", "👑"][i]}</span>
+                    <div>
+                      {t}
+                      <small>
+                        {
+                          [
+                            "24 小時內還清",
+                            "本組墊付次數最多",
+                            "付出最後一筆，讓全組結清",
+                          ][i]
+                        }
+                      </small>
+                    </div>
+                    <span className="ml-auto">
+                      {me.badges.some((b) => b.title === t)
+                        ? "已獲得"
+                        : "待解鎖"}
+                    </span>
+                  </div>
+                ))}
+                <button className="btn mt-3" onClick={() => show("我的群組")}>
+                  管理群組
+                </button>
+              </section>
+            )}
+            {settle && (
+              <section>
+                <h2>
+                  <History />
+                  還款紀錄
+                </h2>
+                {!g.payments.length && <p>尚無還款紀錄</p>}
+                {g.payments.map((t) => (
+                  <div className="row flex-wrap" key={t.id}>
+                    {line(t)}
+                    <small className="ml-auto">{date(t.created)}</small>
+                  </div>
+                ))}
+              </section>
+            )}
+          </div>
+          <aside>
+            {balances}
+            {g.demo && (
+              <small className="mt-4 text-center">
+                公開示範群組 ·{" "}
+                <button onClick={() => show("建立群組")}>建立私人群組 ↗</button>
+              </small>
+            )}
+          </aside>
+        </div>
+      </main>
+      {modal && (
+        <div
+          className="overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !busy) show("");
+          }}
+        >
+          <section role="dialog" aria-label={modal}>
+            <h2>
+              {modal}
+              <button className="ml-auto round" onClick={() => show("")}>
+                <X />
+              </button>
+            </h2>
+            {modal === "我的群組" && (
+              <>
+                {groups.map((x) => (
+                  <button
+                    className="row w-full"
+                    key={x.id}
+                    onClick={() => switchTo(x)}
+                  >
+                    {x.name}
+                    {!x.secret && <small>公開示範</small>}
+                    {x.id === g.id && <Check />}
+                  </button>
+                ))}
+                <div className="flex gap-2 mt-5">
+                  <button className="btn mint" onClick={() => show("建立群組")}>
+                    建立群組
+                  </button>
+                  <button className="btn" onClick={() => show("加入群組")}>
+                    加入群組
+                  </button>
+                </div>
+              </>
+            )}
+            {modal === "邀請成員" &&
+              (g.demo ? (
+                <>
+                  <p>
+                    此群組供所有訪客共用示範。請建立私人群組，再用連結與邀請碼邀請朋友。
+                  </p>
+                  <button className="btn mint" onClick={() => show("建立群組")}>
+                    建立群組
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>{inviteLink}</p>
+                  <p>
+                    邀請碼　<b>{g.code}</b>
+                  </p>
+                  <button
+                    className="btn mint"
+                    onClick={() =>
+                      copy(g.name + " " + inviteLink + " 邀請碼 " + g.code)
+                    }
+                  >
+                    複製邀請資訊
+                  </button>
+                </>
+              ))}
+            {["建立群組", "加入群組"].includes(modal) && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const data = Object.fromEntries(new FormData(e.target));
+                  run(async () => {
+                    if (data.link) {
+                      data.id = new URL(data.link).searchParams.get("join");
+                      if (!data.id) throw Error("請輸入完整連結");
+                      const old = groups.find((x) => x.id === data.id);
+                      if (old) return switchTo(old);
+                    }
+                    const x = await api("groups", data);
+                    localStorage.groups = JSON.stringify([
+                      ...groups.slice(2),
+                      x,
+                    ]);
+                    switchTo(x);
+                  });
+                }}
+              >
+                {modal === "建立群組" ? (
+                  <label>
+                    活動名稱
+                    <input name="name" required maxLength="40" />
+                  </label>
+                ) : (
+                  <>
+                    <label>
+                      邀請連結
+                      <input
+                        name="link"
+                        type="url"
+                        required
+                        defaultValue={invite ? location.href : ""}
+                      />
+                    </label>
+                    <label>
+                      邀請碼
+                      <input name="code" required />
+                    </label>
+                  </>
+                )}
+                <label>
+                  你的暱稱
+                  <input name="nick" required maxLength="12" />
+                </label>
+                <small>
+                  免註冊，身分保存在這個瀏覽器。清除資料後無法恢復。
+                </small>
+                <button className="btn mint">{modal}</button>
+              </form>
+            )}
+            {["新增帳目", "編輯帳目"].includes(modal) && (
+              <Entry
+                {...{ g, cats, request, run }}
+                edit={item}
+                save={(d) =>
+                  save(
+                    "expenses" + (item ? "/" + item.id : ""),
+                    d,
+                    item ? "PUT" : "POST",
+                  )
+                }
+              />
+            )}
+            {modal === "帳目明細" && (
+              <>
+                <p>
+                  {icons[item.categoryId]} {item.name} × {item.quantity} ·{" "}
+                  {names[item.payer]} 付 {money(item.total)}
+                </p>
+                <small>{item.mode}分攤</small>
+                {item.shares.map((s) => (
+                  <div className="row" key={s.memberId}>
+                    {names[s.memberId]}{" "}
+                    {!s.weight
+                      ? "（尾數）"
+                      : item.mode === "份數"
+                        ? s.weight + " 份"
+                        : ""}
+                    <b className="ml-auto">{money(s.amount)}</b>
+                  </div>
+                ))}
+                <div className="flex gap-3 mt-4">
+                  <button className="btn mint" onClick={() => show("編輯帳目")}>
+                    編輯
+                  </button>
+                  <button
+                    className="btn red"
+                    onClick={() =>
+                      confirm("確定刪除這筆帳目？") &&
+                      save("expenses/" + item.id, {}, "DELETE")
+                    }
+                  >
+                    刪除
+                  </button>
+                </div>
+              </>
+            )}
+            {modal === "修改紀錄" &&
+              (!g.history.length ? (
+                <p>尚無修改紀錄</p>
+              ) : (
+                g.history.map((h) => (
+                  <article key={h.id}>
+                    <small>
+                      {date(h.created)} · {h.actor} {h.action}
+                    </small>
+                    {[h.snapshot.before, h.snapshot.after].map(
+                      (e, i) =>
+                        e && (
+                          <p key={i}>
+                            {i ? "後" : "前"} · {icons[e.categoryId]} {e.name} ×{" "}
+                            {e.quantity} · {names[e.payer]} 付 {money(e.total)}
+                            <small>
+                              {e.mode} ·{" "}
+                              {e.shares
+                                .map(
+                                  (s) =>
+                                    names[s.memberId] +
+                                    money(s.amount) +
+                                    (e.mode === "份數"
+                                      ? "(" + s.weight + "份)"
+                                      : ""),
+                                )
+                                .join("、")}
+                            </small>
+                          </p>
+                        ),
+                    )}
+                  </article>
+                ))
+              ))}
+            {modal === "記錄還款" && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  save("payments", { ...item, amount: +amount });
+                }}
+              >
+                {line(item)}
+                <label>
+                  實際還款金額
+                  <input
+                    required
+                    min="1"
+                    max={item.amount}
+                    type="number"
+                    value={amount}
+                    onChange={(e) => pay(e.target.value)}
+                  />
+                </label>
+                <p>
+                  {amount > item.amount
+                    ? "金額超過欠款"
+                    : +amount === item.amount
+                      ? "此筆將結清"
+                      : "還差 " + money(item.amount - amount)}
+                </p>
+                <button className="btn mint">確認已還款</button>
+              </form>
+            )}
+            {modal === "溫柔催款" && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  run(async () => write((await request("ai", { tone })).text));
+                }}
+              >
+                <select
+                  value={tone}
+                  onChange={(e) => {
+                    style(e.target.value);
+                    write("");
+                  }}
+                >
+                  {["可愛", "幽默", "正經"].map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
+                </select>
+                <button className="btn mint">
+                  <Send />
+                  生成提醒
+                </button>
+                {text && (
+                  <>
+                    <p className="note">
+                      {text}
+                      <br />
+                      {line(item)}
+                    </p>
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => copy(text + "\n" + line(item))}
+                    >
+                      複製文字
+                    </button>
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => card("💌 " + g.name, [text, line(item)])}
+                    >
+                      下載提醒圖卡
+                    </button>
+                  </>
+                )}
+              </form>
+            )}
+          </section>
+        </div>
+      )}
+      {(msg || busy) && <div role="status">{busy ? "處理中…" : msg}</div>}
+      {party && (
+        <div className="party">
+          <PartyPopper size={72} /> 債見！ 🎉
+        </div>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);

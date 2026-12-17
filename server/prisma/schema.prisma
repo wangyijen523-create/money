@@ -1,0 +1,107 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Group {
+  id       String      @id @default(cuid())
+  name     String
+  code     String      @unique
+  demo     Boolean     @default(false)
+  revision Int         @default(0)
+  members  Member[]
+  expenses Expense[]
+  payments Repayment[]
+  history  Change[]
+}
+
+model Member {
+  id       String         @id @default(cuid())
+  name     String
+  secret   String         @unique
+  groupId  String
+  group    Group          @relation(fields: [groupId], references: [id])
+  expenses Expense[]
+  shares   ExpenseShare[]
+  sent     Repayment[]    @relation("sent")
+  received Repayment[]    @relation("received")
+  badges   Badge[]
+
+  @@unique([groupId, name])
+}
+
+model Category {
+  id       String       @id
+  name     String
+  items    CommonItem[]
+  expenses Expense[]
+}
+
+model CommonItem {
+  id         String   @id @default(cuid())
+  name       String
+  price      Int
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id])
+}
+
+model Expense {
+  id         String         @id @default(cuid())
+  name       String
+  quantity   Int
+  total      Int
+  mode       String
+  groupId    String
+  group      Group          @relation(fields: [groupId], references: [id])
+  categoryId String
+  category   Category       @relation(fields: [categoryId], references: [id])
+  payer      String
+  member     Member         @relation(fields: [payer], references: [id])
+  shares     ExpenseShare[]
+  created    DateTime       @default(now())
+}
+
+model ExpenseShare {
+  expenseId String
+  expense   Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  memberId  String
+  member    Member  @relation(fields: [memberId], references: [id])
+  weight    Int
+  amount    Int
+
+  @@id([expenseId, memberId])
+}
+
+model Repayment {
+  id       String   @id @default(cuid())
+  groupId  String
+  group    Group    @relation(fields: [groupId], references: [id])
+  from     String
+  to       String
+  sender   Member   @relation("sent", fields: [from], references: [id])
+  receiver Member   @relation("received", fields: [to], references: [id])
+  amount   Int
+  created  DateTime @default(now())
+}
+
+model Badge {
+  memberId String
+  member   Member @relation(fields: [memberId], references: [id])
+  title    String
+
+  @@id([memberId, title])
+}
+
+model Change {
+  id       String   @id @default(cuid())
+  groupId  String
+  group    Group    @relation(fields: [groupId], references: [id])
+  actor    String
+  action   String
+  snapshot Json
+  created  DateTime @default(now())
+}

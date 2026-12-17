@@ -1,0 +1,114 @@
+# 債見！｜小團體分帳 PWA
+
+React 18、Vite、Tailwind CSS、Lucide React、Express、Multer、Prisma 6 與 PostgreSQL。只需一個 Node 服務，同源提供 REST API 與前端。所有金額以新台幣整數元儲存。
+
+## 檔案樹
+
+```text
+.
+├── .env.example
+├── .gitignore
+├── .github/workflows/ci.yml
+├── README.md
+├── package.json
+├── package-lock.json
+├── render.yaml
+├── client/
+│   ├── index.html
+│   ├── vite.config.js
+│   ├── public/
+│   │   ├── icon-192.png
+│   │   ├── icon-512.png
+│   │   ├── manifest.webmanifest
+│   │   └── sw.js
+│   └── src/
+│       ├── main.jsx
+│       ├── Entry.jsx
+│       ├── cards.js
+│       └── style.css
+└── server/
+    ├── index.js
+    ├── ai.js
+    ├── settlement.js
+    ├── settlement.test.js
+    ├── integration.js
+    └── prisma/
+        ├── schema.prisma
+        ├── seed.js
+        └── migrations/
+            ├── migration_lock.toml
+            └── 001_init/migration.sql
+```
+
+## 本機啟動
+
+安裝 Node.js 22 LTS 與 npm。準備一個空的 PostgreSQL 資料庫，帳號需能建立表格。若有 Docker，可用下列指令啟動本機專用資料庫。已安裝 PostgreSQL 的使用者可以直接建立 zhaijian 資料庫。
+
+```sh
+docker run --name zhaijian-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=zhaijian -p 127.0.0.1:5432:5432 -v zhaijian-data:/var/lib/postgresql/data -d postgres:16
+```
+
+在解壓後含 package.json 的資料夾中執行。Windows PowerShell 可用 Copy-Item 代替 cp。
+
+```sh
+cp .env.example .env
+# 自備資料庫時，先修改 .env 的 DATABASE_URL
+npm install
+npm run dev
+```
+
+開啟 http://localhost:5173 。Vite 代理 /api 至 3000 埠。若更改 PORT，開發時請一併改 client/vite.config.js。啟動會自動產生 Prisma Client、套用 migration 並建立 8 種類別及 2 本範例帳。重複執行 seed 會保留已存在的群組和帳目異動。
+
+## 三分鐘試用
+
+1. 預設「墾丁三天兩夜」的五筆支出合計 NT$9,375，淨額互抵後只需轉帳 NT$2,530，共三筆。點群組名稱可切換「週五慶生會」。
+2. 示範帳本公開共用、可被任何訪客更動。勿填個資或真實收據。點「邀請 → 建立群組」，填活動名稱與暱稱。回到私人群組點邀請，將連結和邀請碼交給朋友。用無痕視窗開啟連結即可扮演第二人。未開表單時約每 7 秒同步。
+3. 選「新增帳目 → 飲料 → 珍珠奶茶」，更改數量會重算金額。選擇付款人、分攤方式和成員。點帳目查看每人負擔、編輯或刪除。修改紀錄保留操作者與前後快照。
+4. 在結算頁選「已還款」，輸入實際收到的金額。這是手動記錄，不會發動銀行轉帳。部分還款後會重新配對，請以最新清單為準。提醒可切換語氣後複製或下載 PNG，再自行分享到 LINE。
+5. 「我的」顯示目前群組的徽章。連續欠款起算 24 小時內還清可得秒還達人，墊付筆數最多者並列墊錢天使，付完最後一筆者獲結清王。
+6. 正式版透過 HTTPS 或 localhost 使用。Android Chrome 選「安裝應用程式」，iOS Safari 選「分享 → 加入主畫面」。Service Worker 快取靜態介面，帳本讀寫、圖片辨識需要網路。
+
+## 推送 GitHub
+
+在 GitHub 選 New repository，建立空白的 zhaijian 儲存庫，略過自動新增 README。先確認已設定 Git 使用者及 GitHub 認證。將下列 YOUR_NAME 換成帳號或組織。
+
+```sh
+git init
+git add .github .gitignore .env.example README.md package.json package-lock.json render.yaml client server
+git status
+git commit -m "Initial release of Zhaijian"
+git branch -M main
+git remote add origin https://github.com/YOUR_NAME/zhaijian.git
+git push -u origin main
+```
+
+確認 GitHub Actions 的 CI 通過。請保留隱藏目錄 .github 與 migration SQL，不要提交 .env 或真實金鑰。
+
+## Render Blueprint 部署
+
+1. 登入 [Render Dashboard](https://dashboard.render.com/)，使用 New → Blueprint。連接 GitHub，授權讀取剛推送的儲存庫。
+2. 選取 main 分支，Blueprint 路徑使用根目錄 render.yaml，輸入 Blueprint 名稱。核對新加坡區的 Web Service 與 PostgreSQL。預設使用 free，若帳戶已用完免費額度，請先檢查可用方案及價格再變更 YAML。免費服務可能休眠，免費資料庫有到期限制，長期使用前請安排備份與升級。
+3. 選 Apply 或 Deploy Blueprint。Render 會自動注入內部 DATABASE_URL。ipAllowList 為空，資料庫僅允許內網連接。無需在本機執行遠端 migration。
+4. Build 執行 npm ci && npm run build。Start 執行 npm run setup && npm start，先套用 migration 與 seed，再監聽 Render 指定的 PORT。等待 /health 回應 ok，開啟 Render 提供的 HTTPS 網址。
+5. 確認兩本範例帳與結算頁可讀，使用第二台裝置測試邀請。後續推送 main 可觸發自動部署。若啟動失敗，查 Logs 中 Prisma 的錯誤碼、資料庫狀態和 DATABASE_URL 綁定。
+6. 選用真實 AI 時，在 Web Service → Environment 新增 AI_API_KEY，使用 OpenAI API 金鑰，AI_MODEL 預設 gpt-4o-mini。儲存並重新部署。未設定、逾時或回應無法解析時使用內建文案及固定 165 元模擬收據。請核對店名、品項和總額後再存檔。模擬模式不會分析圖片內容。
+
+## 資料與權限
+
+- 私人群組以瀏覽器 localStorage 中的隨機成員憑證識別。請使用可信裝置並保管邀請資訊。清除瀏覽器資料、切換瀏覽器或裝置無法恢復原身分。成員共管帳本，皆可編輯、刪除和替其他成員記錄還款。此設計適用互信小組。
+- 收據限 6 MB 內 JPEG、PNG、WebP，Multer 僅在記憶體處理。設定金鑰後會將收據傳至 OpenAI，催款只傳語氣。公開示範也可使用 AI，正式對外開放前請評估存取限制、API 支出與個資保護。
+- API 以 /api 為前綴。GET /catalog 讀類別，POST /groups 建立或加入。私人群組以 Authorization Bearer 憑證存取 /g/:id。GET 讀帳本，POST /expenses 新增，PUT 或 DELETE /expenses/:eid 修改或刪除，POST /payments 還款，POST /ai 上傳 receipt 或傳入 tone。異動帶入最新 revision，過期時請重新整理後再試。
+- 平均和按份數先無條件捨去小數，尾數歸付款人。未勾選付款人時額外建立權重為零的尾數列。指定金額需合計等於總額。淨額等於墊付減分攤，加已付還款減已收還款。
+- 每組上限 16 人。排除零淨額後，以子集合動態規劃找出最多個互不相交的零和分組。每個 k 人連通分組至少需要 k−1 次轉帳，組內逐筆抵銷即可達下界。時間 O(n × 2^n)，空間 O(2^n)。
+
+## 驗證
+
+```sh
+npm run check
+npm test
+npm run build
+npm run setup
+npm start
+```
+
+正式建置後可開 http://localhost:3000 。另開終端執行 node server/integration.js 可驗證雙人入群、權限、部分還款、版本衝突、徽章和模擬收據。此測試會留下測試群組，請使用拋棄式資料庫，維持 3000 埠並清空 AI_API_KEY。CI 每次 push 與 pull request 均使用獨立 PostgreSQL 執行以上檢查。
