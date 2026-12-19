@@ -117,6 +117,62 @@ app.use("/api/g/:id", async (req, res, next) => {
   req.me = me;
   next();
 });
+// Resolve only the shares belonging to the supplied browser memberships.
+// No personal ledger or other participants' amounts are exposed to a group.
+app.post("/api/g/:id/personal-shares", async (req, res) => {
+  const book = await db.group.findUnique({
+    where: { id: req.params.id },
+    select: { personal: true },
+  });
+  check(book?.personal, "請切換到個人帳本");
+  const { memberships } = req.body;
+  check(
+    Array.isArray(memberships) &&
+      memberships.length <= 100 &&
+      memberships.every(
+        (m) => typeof m?.id === "string" && typeof m.secret === "string",
+      ),
+  );
+  const pairs = new Map(memberships.map((m) => [m.id, m.secret]));
+  if (!pairs.size) return res.json([]);
+  const shares = await db.expenseShare.findMany({
+    where: {
+      amount: { gt: 0 },
+      member: {
+        leftAt: null,
+        group: { personal: false, demo: false },
+        OR: Array.from(pairs, ([groupId, secret]) => ({ groupId, secret })),
+      },
+    },
+    select: {
+      amount: true,
+      expense: {
+        select: {
+          id: true,
+          name: true,
+          categoryId: true,
+          created: true,
+          group: { select: { id: true, name: true } },
+        },
+      },
+    },
+    orderBy: [{ expense: { created: "desc" } }, { expenseId: "asc" }],
+  });
+  res.json(
+    shares.map(({ amount, expense: e }) => ({
+      id: e.id,
+      source: e.group,
+      name: e.name,
+      categoryId: e.categoryId,
+      total: amount,
+      income: false,
+      bookedOn: new Date(e.created.getTime() + 28800000)
+        .toISOString()
+        .slice(0, 10),
+      created: e.created,
+    })),
+  );
+});
 app.get("/api/g/:id/management", async (req, res) => {
   const g = await db.group.findUnique({
     where: { id: req.params.id },

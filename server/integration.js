@@ -44,6 +44,24 @@ await call(
 );
 const h = await call(path, null, b.secret);
 assert.equal(h.outstanding, 60);
+const viewer = await call("groups", {
+  name: "分攤測試",
+  nick: "我",
+  personal: true,
+});
+const mine = (...memberships) =>
+  call("g/" + viewer.id + "/personal-shares", { memberships }, viewer.secret);
+assert.deepEqual(
+  (await mine(a, a)).map((e) => e.total),
+  [61],
+);
+assert.deepEqual(
+  (await mine(b)).map((e) => e.total),
+  [60],
+);
+assert.deepEqual(await mine({ ...a, secret: "wrong" }), []);
+await call(path + "/personal-shares", { memberships: [b] }, a.secret, 400);
+
 const payment = { ...h.transfers[0], revision: h.revision };
 await call(path + "/payments", { ...payment, amount: 61 }, a.secret, 400);
 const results = await Promise.allSettled(
@@ -54,6 +72,11 @@ const results = await Promise.allSettled(
 assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
 const j = await call(path, null, a.secret);
 assert.equal(j.outstanding, 30);
+assert.deepEqual(
+  (await mine(b)).map((e) => e.total),
+  [60],
+);
+
 await call(
   path + "/payments",
   { ...j.transfers[0], revision: j.revision },
@@ -105,6 +128,8 @@ await call(path + "/leave", { revision: pending.revision }, b.secret);
 await call(path, null, b.secret, 410);
 const remaining = await call(path, null, a.secret);
 assert.equal(remaining.net[g.me], -50);
+assert.deepEqual(await mine(b), []);
+
 assert.ok(remaining.members.find((m) => m.id === g.me).leftAt);
 await call(
   path + "/expenses",
@@ -121,7 +146,43 @@ const rejoined = await call("groups", { id: a.id, code, nick: "乙" });
 const fresh = await call(path, null, rejoined.secret);
 assert.notEqual(fresh.me, g.me);
 assert.equal(fresh.outstanding, 0);
-await call(path, { revision: fresh.revision }, a.secret, 200, "DELETE");
+const onlyOther = {
+  ...expense,
+  weights: { [fresh.me]: 1 },
+  revision: fresh.revision,
+};
+await call(path + "/expenses", onlyOther, a.secret);
+const updated = await call(path, null, a.secret);
+assert.deepEqual(
+  (await mine(a)).map((e) => e.total),
+  [50, 61],
+);
+const [source] = await mine(rejoined);
+assert.equal(source.total, 100);
+assert.equal(source.source.name, a.name);
+assert.equal(source.shares, undefined);
+await call(
+  path + "/expenses/" + source.id,
+  { ...onlyOther, total: 200, revision: updated.revision },
+  a.secret,
+  200,
+  "PUT",
+);
+assert.deepEqual(
+  (await mine(rejoined)).map((e) => e.total),
+  [200],
+);
+await call(
+  path + "/expenses/" + source.id,
+  { revision: updated.revision + 1 },
+  a.secret,
+  200,
+  "DELETE",
+);
+assert.deepEqual(await mine(rejoined), []);
+await call(path, { revision: updated.revision + 2 }, a.secret, 200, "DELETE");
+assert.deepEqual(await mine(a), []);
+
 await call(path, null, b.secret, 410);
 const personal = await call("groups", {
   personal: true,

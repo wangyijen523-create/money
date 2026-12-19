@@ -1233,3 +1233,87 @@ html {
     white-space: normal;
   }
 }
+.directory,
+.shortcuts {
+  align-self: start;
+}
+.directory > p,
+.shareHint {
+  color: var(--muted);
+  margin: 12px 0;
+}
+.directory > .flex,
+.switcher {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.guide {
+  background: var(--lilac);
+  color: var(--black);
+}
+.guide .btn {
+  background: var(--sun);
+}
+.switcher {
+  margin-bottom: 18px;
+}
+.switcher .btn {
+  flex: 1;
+}
+.shortcuts .row {
+  width: 100%;
+  text-align: left;
+}
+.shortcuts .row > svg:last-child {
+  margin-left: auto;
+}
+.shortcuts > small {
+  margin: 12px 0;
+}
+@media (max-width: 560px) {
+  .switcher {
+    gap: 6px;
+  }
+  .switcher .btn {
+    padding-inline: 6px;
+    font-size: 14px;
+  }
+  .directory .row {
+    flex-wrap: wrap;
+  }
+}
+.ownShare {
+  color: var(--in);
+  font-weight: 750;
+  margin-top: 4px;
+}
+.shortcuts .row svg {
+  display: block;
+  color: var(--ink);
+}
+.directory {
+  display: flex;
+  flex-direction: column;
+}
+.directory h2 {
+  order: -3;
+  margin-bottom: 0;
+}
+.directory > p {
+  order: -2;
+}
+.directory .groupActions {
+  order: -1;
+  margin: 4px 0 16px;
+}
+.directory .groupActions button {
+  flex: 1;
+}
+.directory .row button:first-child {
+  min-width: 108px;
+  text-align: left;
+}
+.directory .row button:first-child:hover {
+  text-decoration: underline;
+}

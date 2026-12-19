@@ -1,3 +1,4 @@
+import { loadLedger } from "./ledger";
 import { Amount, Flow, Empty, Pop } from "./Pop";
 import { Breakdown, Daily } from "./Budget";
 import { today, summarize } from "./budget";
@@ -9,6 +10,7 @@ import {
   Users,
   Plus,
   ArrowRightLeft,
+  ChartPie,
   UserRound,
   Moon,
   Sun,
@@ -85,7 +87,11 @@ function App() {
       groups.find((x) => x.personal),
   );
   const [g, set] = useState(),
-    [page, go] = useState("群組"),
+    [page, go] = useState(
+      !invite && group?.personal && location.hash === "#budget"
+        ? "收支"
+        : "明細",
+    ),
     [modal, show] = useState(
       invite && !groups.some((x) => x.id === invite) ? "加入群組" : "",
     ),
@@ -97,6 +103,10 @@ function App() {
     [tone, style] = useState("可愛"),
     [text, write] = useState(""),
     [amount, pay] = useState("");
+  useEffect(() => {
+    if (!g || location.hash.startsWith("#entry-")) return;
+    history.replaceState(null, "", page === "收支" ? "/#budget" : "/");
+  }, [page, g?.id]);
   const [inviteCode, setCode] = useState(initialCode || "");
   const [direct, setDirect] = useState(
     Boolean(invite && initialCode && !alreadyJoined),
@@ -104,7 +114,7 @@ function App() {
   const [owners, setOwners] = useState({});
   const [target, setTarget] = useState();
   useEffect(() => {
-    if (modal !== "我的群組") return;
+    if (modal !== "我的群組" && page !== "清單") return;
     let live = true;
     for (const x of saved().filter((x) => !x.personal && x.id !== g?.id)) {
       api("g/" + x.id + "/management", undefined, "GET", x.secret)
@@ -119,7 +129,7 @@ function App() {
     return () => {
       live = false;
     };
-  }, [modal, g?.id]);
+  }, [modal, g?.id, page]);
   function leave(x) {
     run(async () => {
       const info = await api("g/" + x.id, undefined, "GET", x.secret);
@@ -168,7 +178,9 @@ function App() {
     return x;
   }
   const request = (path = "", body, method) =>
-    api("g/" + group.id + (path ? "/" + path : ""), body, method, group.secret);
+    path
+      ? api("g/" + group.id + "/" + path, body, method, group.secret)
+      : loadLedger(group, saved());
   function toast(t) {
     say(t);
     clearTimeout(window.timer);
@@ -201,7 +213,15 @@ function App() {
         localStorage.current = x.id;
         toast("你已加入這個群組，已直接開啟。");
       }
-      set(await api("g/" + x.id, undefined, "GET", x.secret));
+      const ledger = await loadLedger(x, saved());
+      set(ledger);
+      const origin = ledger.expenses.find(
+        (e) => "#entry-" + e.id === location.hash,
+      );
+      if (origin && !ledger.personal) {
+        open("帳目明細", origin);
+        history.replaceState(null, "", "/");
+      }
     });
   }, []);
   useEffect(() => {
@@ -210,7 +230,12 @@ function App() {
     const sync = () =>
       request()
         .then((d) => {
-          if (live && d.revision > g.revision) refresh(d);
+          if (
+            live &&
+            (d.revision > g.revision ||
+              (d.revision === g.revision && d.shareVersion !== g.shareVersion))
+          )
+            refresh(d);
         })
         .catch((e) => {
           if (live && e.status === 410) forget(group.id);
@@ -248,9 +273,12 @@ function App() {
         </button>
       </center>
     );
-  function switchTo(x) {
+  function switchTo(x, hash = "") {
     localStorage.current = x.id;
-    location.href = "/";
+    if (hash) {
+      history.replaceState(null, "", "/" + hash);
+      location.reload();
+    } else location.href = "/";
   }
   const active = g.members.filter((m) => !m.leftAt);
   const names = Object.fromEntries(
@@ -281,7 +309,7 @@ function App() {
         if (day) setDay(body.bookedOn);
         if (kind !== -1) setKind(Number(!!body.income));
 
-        go("群組");
+        go("明細");
       }
       refresh(await request());
       if (method !== "DELETE") celebrateSave((v) => v + 1);
@@ -297,18 +325,35 @@ function App() {
     style("可愛");
   }
   function nav(title) {
-    if (title === "記帳") open("新增帳目");
-    else if (title === "個人") run(async () => switchTo(await personal()));
-    else if (title === "群組" && (g.personal || page === title))
-      show("我的群組");
-    else go(title);
+    window.scrollTo(0, 0);
+    if (title === "群組") return go("清單");
+    if (title === "我的") return go("我的");
+    if (!g.personal)
+      return run(async () =>
+        switchTo(await personal(), title === "收支" ? "#budget" : ""),
+      );
+    if (title === "個人") {
+      setDay("");
+      setKind(-1);
+      go("明細");
+    } else go("收支");
   }
   const menu = [
     ["群組", Users],
-    ["記帳", Plus],
-    g.personal ? ["收支", Wallet] : ["結算", ArrowRightLeft],
-    g.personal ? ["我的", UserRound] : ["個人", Wallet],
+    ["個人", BookOpen],
+    ["收支", ChartPie],
+    ["我的", UserRound],
   ];
+  const tab =
+    page === "清單"
+      ? "群組"
+      : page === "我的"
+        ? "我的"
+        : !g.personal
+          ? "群組"
+          : page === "收支"
+            ? "收支"
+            : "個人";
   const avatar = (m, i) => (
     <span key={m.id} className={"avatar a" + (i % 4)} title={m.name}>
       {Array.from(m.name).at(-1)}
@@ -341,7 +386,7 @@ function App() {
       select={(i) => {
         setDay("");
         setKind(i);
-        go("群組");
+        go("明細");
         window.scrollTo(0, 0);
       }}
     />
@@ -385,7 +430,7 @@ function App() {
             setDay(d);
             if (d) {
               changeMonth(d.slice(0, 7));
-              go("群組");
+              go("明細");
             }
           }}
         />
@@ -437,11 +482,111 @@ function App() {
       )}
     </section>
   );
+  const groupList = (full) => (
+    <>
+      {!full && !saved().some((x) => x.personal) && (
+        <button
+          className="row w-full"
+          onClick={() => run(async () => switchTo(await personal()))}
+        >
+          個人帳本
+        </button>
+      )}
+      {saved()
+        .filter((x) => !full || !x.personal)
+        .map((x) => {
+          const info = x.id === g.id ? g : owners[x.id];
+          const owns =
+            !x.personal &&
+            info &&
+            (x.id === g.id ? g.ownerId === g.me : info.owner === true);
+          return (
+            <div className="row" key={x.id}>
+              <button
+                className="flex items-center text-left gap-2 flex-1"
+                disabled={info?.deleted}
+                onClick={() => switchTo(x)}
+              >
+                <span>
+                  {x.name}
+                  <small>
+                    {x.personal
+                      ? "個人收支"
+                      : owns
+                        ? "建立者 · 查看帳目與結算"
+                        : "查看帳目與結算"}
+                  </small>
+                </span>
+                {x.id === g.id && <Check />}
+              </button>
+              {info?.deleted ? (
+                <button className="chip" onClick={() => forget(x.id)}>
+                  已失效 · 移除紀錄
+                </button>
+              ) : owns ? (
+                <button
+                  className="btn red"
+                  onClick={() => confirmRemoval(x, info)}
+                >
+                  刪除群組
+                </button>
+              ) : !x.personal && info ? (
+                <button className="btn red" onClick={() => leave(x)}>
+                  退出群組
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
+      <div className="groupActions flex flex-wrap gap-2 mt-5">
+        <button className="btn mint" onClick={() => show("建立群組")}>
+          建立群組
+        </button>
+        <button
+          className="btn"
+          onClick={() => {
+            setDirect(false);
+            setCode("");
+            show("加入群組");
+          }}
+        >
+          加入群組
+        </button>
+      </div>
+    </>
+  );
+  const shortcuts = (
+    <section className="shortcuts">
+      <h2>常用功能</h2>
+      <button className="row" onClick={() => nav("個人")}>
+        <BookOpen />
+        個人記帳
+        <ChevronRight />
+      </button>
+      <button className="row" onClick={() => nav("收支")}>
+        <ChartPie />
+        每日收支與每月統計
+        <ChevronRight />
+      </button>
+      <button className="row" onClick={() => nav("群組")}>
+        <Users />
+        群組分帳與還款
+        <ChevronRight />
+      </button>
+      <button className="row" onClick={() => theme(!dark)}>
+        {dark ? <Sun /> : <Moon />}切換為{dark ? "淺" : "深"}色模式
+        <ChevronRight />
+      </button>
+      <small>
+        這個瀏覽器保存你的帳本身分。清除網站資料或更換裝置後，將無法取回原本的帳本。
+      </small>
+    </section>
+  );
   return (
     <>
       <header>
         <div className="wrap flex items-center">
-          <button className="brand" onClick={() => go("群組")}>
+          <button className="brand" onClick={() => go("明細")}>
             <img src="/mark.svg" alt="" />
             債見<span>!</span>
           </button>
@@ -449,8 +594,8 @@ function App() {
             {menu.map(([t, I]) => (
               <button
                 key={t}
-                aria-current={page === t ? "page" : undefined}
-                className={page === t ? "active" : ""}
+                aria-current={tab === t ? "page" : undefined}
+                className={tab === t ? "active" : ""}
                 onClick={() => nav(t)}
               >
                 <I />
@@ -475,317 +620,421 @@ function App() {
         </div>
       </header>
       <main className="wrap">
-        <div className="headTools">
-          <div className="top">
-            <button className="title" onClick={() => show("我的群組")}>
-              <span className="bookmark">
-                {g.personal ? <BookOpen /> : <Users />}
-              </span>
-              {g.name}
-              <ChevronDown />
-            </button>
-            <div className="stack ml-auto">
-              {!g.personal && active.slice(0, 5).map(avatar)}
-            </div>
-            {g.personal ? (
-              <button className="btn" onClick={() => show("我的群組")}>
+        {page === "清單" ? (
+          <div className="cols">
+            <section className="directory">
+              <h2>
                 <Users />
-                群組管理
-              </button>
-            ) : (
-              <button className="btn" onClick={() => show("邀請成員")}>
-                <UserPlus />
-                邀請
-              </button>
-            )}
-          </div>
-          {!g.personal && (
-            <div className="groupTools">
-              <button className="btn" onClick={() => show("我的群組")}>
-                <Users />
-                群組管理
-              </button>
-              {g.ownerId === g.me ? (
-                <button
-                  className="btn red"
-                  onClick={() => confirmRemoval(group, g)}
-                >
-                  刪除群組
-                </button>
-              ) : (
-                <button className="btn red" onClick={() => leave(group)}>
-                  退出群組
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-        <div className={"overview " + (g.personal ? "" : "team")}>
-          <div className="hero">
-            <img className="art" src="/wallet.svg" alt="" />
-            <div className="balanceCopy">
-              <div className="balanceTitle">
-                {g.personal ? (
-                  <>
-                    <span>{month.replace("-", " / ")}</span>收支結餘
-                  </>
-                ) : (
-                  "群組未結清總額"
-                )}
-              </div>
-              <Amount value={amountShown} />
-              {g.personal ? (
-                <Flow {...{ earned, spent, money }} />
-              ) : (
-                <div className="due">
-                  {g.outstanding
-                    ? "距離結清還有 " + g.transfers.length + " 筆"
-                    : "全部結清，債見！"}
-                </div>
-              )}
-            </div>
-            <button className="btn coral" onClick={() => open("新增帳目")}>
-              <Plus />
-              新增帳目
-            </button>
-          </div>
-          {period}
-        </div>
-        <div className="cols">
-          <div className="space-y-5 min-w-0">
-            {g.personal && page === "收支" ? (
-              <Daily
-                report={report}
-                choose={(d) => {
-                  setDay(d);
-                  setKind(-1);
-                  go("群組");
-                }}
-              />
-            ) : g.personal && page === "我的" ? (
-              <section>
-                <h2>我的帳本</h2>
-                <p>個人帳本僅限自己使用。與朋友分帳時，請建立或加入群組。</p>
-                <button className="btn mint" onClick={() => show("我的群組")}>
-                  管理群組
+                我的群組
+              </h2>
+              <p>
+                和朋友分帳，先建立群組或用邀請連結加入。點選群組名稱就能記帳、結算和追蹤還款。
+              </p>
+              {groupList(true)}
+            </section>
+            <aside>
+              <section className="guide">
+                <h2>分帳怎麼算？</h2>
+                <p>
+                  例如兩人一起吃飯，總共 400
+                  元。平均分攤後，個人帳本只會記下你的 200 元。
+                </p>
+                <button className="btn w-full" onClick={() => nav("個人")}>
+                  查看個人帳本 <ArrowRight />
                 </button>
               </section>
-            ) : page === "群組" ? (
-              <section>
-                <h2>
-                  <ReceiptText />
-                  {g.personal
-                    ? day
-                      ? day.slice(5) + " 明細"
-                      : "本月明細"
-                    : "群組帳目"}
-                  <small>{entries.length} 筆</small>
-                  <button
-                    className="sub ml-auto"
-                    onClick={() => show("修改紀錄")}
-                  >
-                    <History />
-                    修改紀錄
-                  </button>
-                </h2>
-                {g.personal && (
-                  <>
-                    <div className="tabs">
-                      {["全部", "收入", "支出"].map((title, k) => (
-                        <button
-                          key={k}
-                          aria-pressed={kind === [-1, 1, 0][k]}
-                          className={
-                            "btn flex-1 " +
-                            (kind === [-1, 1, 0][k] ? "mint" : "")
-                          }
-                          onClick={() => setKind([-1, 1, 0][k])}
-                        >
-                          {title}
-                        </button>
-                      ))}
-                    </div>
-                    {day && (
-                      <div className="row">
-                        當日收入 {money(report.days.get(day)?.[1] || 0)} · 支出{" "}
-                        {money(report.days.get(day)?.[0] || 0)}
-                        <button
-                          className="chip ml-auto"
-                          onClick={() => setDay("")}
-                        >
-                          整月
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
-                {!entries.length && (
-                  <Empty
-                    filtered={g.expenses.length > 0}
-                    open={() => open("新增帳目")}
-                  />
-                )}
-                {entries.map((e) => (
-                  <button
-                    key={e.id}
-                    className="row w-full text-left"
-                    onClick={() => open("帳目明細", e)}
-                  >
-                    <span className={"icon " + e.categoryId}>
-                      {icons[e.categoryId] || (e.income ? "💰" : "🧾")}
-                    </span>
-                    <div>
-                      <strong>{e.name}</strong>
-                      <small className="tag">
-                        {g.personal
-                          ? (e.income ? "收入" : "支出") +
-                            " · " +
-                            cats.find((c) => c.id === e.categoryId)?.name
-                          : names[e.payer] +
-                            " 付款 · " +
-                            e.shares.filter((s) => s.weight).length +
-                            " 人分攤"}
-                      </small>
-                    </div>
-                    <div className="ml-auto text-right">
-                      <b
-                        className={
-                          g.personal ? (e.income ? "green" : "red") : ""
-                        }
-                      >
-                        {g.personal ? (e.income ? "+" : "−") : ""}
-                        {money(e.total)}
-                      </b>
-                      <small>{g.personal ? e.bookedOn : date(e.created)}</small>
-                    </div>
-                    <ChevronRight />
-                  </button>
-                ))}
-                {g.personal ? (
-                  <div className="row">
-                    {kind === 1 ? "收入合計" : kind === 0 ? "支出合計" : "結餘"}
-                    <b className="ml-auto">
-                      NT${" "}
-                      {entries
-                        .reduce(
-                          (a, e) =>
-                            a + (kind === -1 && !e.income ? -1 : 1) * e.total,
-                          0,
-                        )
-                        .toLocaleString("en-US")}
-                    </b>
-                  </div>
-                ) : (
-                  <div className="row">
-                    支出合計<b className="ml-auto">NT{money(spent)}</b>
-                  </div>
-                )}
-              </section>
-            ) : settle ? (
-              <section>
-                <h2>
-                  <ArrowRightLeft />
-                  轉帳清單
-                </h2>
-                {!g.outstanding && <p>沒有待還款項 🎉</p>}
-                {g.transfers.map((t, i) => (
-                  <div className="row flex-wrap transfer" key={i}>
-                    <strong className="mr-auto">
-                      {names[t.from]} → {names[t.to]} <b>{money(t.amount)}</b>
-                    </strong>
-                    <button
-                      className="chip"
-                      onClick={() => open("溫柔催款", t)}
-                    >
-                      提醒
+            </aside>
+          </div>
+        ) : (
+          <>
+            {page !== "我的" && (
+              <>
+                <div className="headTools">
+                  <div className="top">
+                    <button className="title" onClick={() => show("我的群組")}>
+                      <span className="bookmark">
+                        {g.personal ? <BookOpen /> : <Users />}
+                      </span>
+                      {g.personal && page === "收支" ? "收支統計" : g.name}
+                      <ChevronDown />
                     </button>
+                    <div className="stack ml-auto">
+                      {!g.personal && active.slice(0, 5).map(avatar)}
+                    </div>
+                    {g.personal ? (
+                      <button className="btn" onClick={() => show("我的群組")}>
+                        <Users />
+                        群組管理
+                      </button>
+                    ) : (
+                      <button className="btn" onClick={() => show("邀請成員")}>
+                        <UserPlus />
+                        邀請
+                      </button>
+                    )}
+                  </div>
+                  {!g.personal && (
+                    <div className="groupTools">
+                      <button className="btn" onClick={() => show("我的群組")}>
+                        <Users />
+                        群組管理
+                      </button>
+                      {g.ownerId === g.me ? (
+                        <button
+                          className="btn red"
+                          onClick={() => confirmRemoval(group, g)}
+                        >
+                          刪除群組
+                        </button>
+                      ) : (
+                        <button
+                          className="btn red"
+                          onClick={() => leave(group)}
+                        >
+                          退出群組
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {!g.personal && (
+                  <div className="switcher">
+                    <button
+                      className={"btn " + (!settle ? "mint" : "")}
+                      onClick={() => go("明細")}
+                    >
+                      <ReceiptText />
+                      群組帳目
+                    </button>
+                    <button
+                      className={"btn " + (settle ? "mint" : "")}
+                      onClick={() => go("結算")}
+                    >
+                      <ArrowRightLeft />
+                      結算與還款
+                    </button>
+                  </div>
+                )}
+                <div className={"overview " + (g.personal ? "" : "team")}>
+                  <div className="hero">
+                    <img className="art" src="/wallet.svg" alt="" />
+                    <div className="balanceCopy">
+                      <div className="balanceTitle">
+                        {g.personal ? (
+                          <>
+                            <span>{month.replace("-", " / ")}</span>收支結餘
+                          </>
+                        ) : (
+                          "群組未結清總額"
+                        )}
+                      </div>
+                      <Amount value={amountShown} />
+                      {g.personal ? (
+                        <Flow {...{ earned, spent, money }} />
+                      ) : (
+                        <div className="due">
+                          {g.outstanding
+                            ? "距離結清還有 " + g.transfers.length + " 筆"
+                            : "全部結清，債見！"}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      className="btn coral"
+                      onClick={() => open("新增帳目")}
+                    >
+                      <Plus />
+                      新增帳目
+                    </button>
+                  </div>
+                  {period}
+                </div>
+              </>
+            )}
+            <div className="cols">
+              <div className="space-y-5 min-w-0">
+                {g.personal && page === "收支" ? (
+                  <Daily
+                    report={report}
+                    choose={(d) => {
+                      setDay(d);
+                      setKind(-1);
+                      go("明細");
+                    }}
+                  />
+                ) : g.personal && page === "我的" ? (
+                  <section>
+                    <h2>
+                      <UserRound />
+                      我的帳本
+                    </h2>
+                    <p>
+                      「個人」記下每筆收入與支出。「收支」查看每天和整月的花費。
+                    </p>
+                    <p>
+                      群組分攤會自動計入你的支出，不用再記一次。要看信用徽章，請先選一個群組，再點「我的」。
+                    </p>
                     <button
                       className="btn mint"
-                      onClick={() => open("記錄還款", t)}
+                      onClick={() => show("我的群組")}
                     >
-                      已還款
+                      管理群組
                     </button>
-                  </div>
-                ))}
-                <div className="flex flex-wrap gap-2 mt-4">
-                  <button
-                    className="btn"
-                    onClick={() => copy([summary, ...lines].join("\n"))}
-                  >
-                    <Copy />
-                    複製結算文字
-                  </button>
-                  <Line value={[summary, ...lines].join("\n")} />
-                  <button className="btn" onClick={() => card(summary, lines)}>
-                    <Download />
-                    下載結算圖卡
-                  </button>
-                </div>
-              </section>
-            ) : (
-              <section>
-                <h2>
-                  <UserRound />
-                  我的信用徽章
-                </h2>
-                <p>
-                  {me.name} · {balance(me)} {money(g.net[g.me])}
-                </p>
-                {["秒還達人", "墊錢天使", "結清王"].map((t, i) => (
-                  <div className="row" key={t}>
-                    <span className="text-3xl">{["⚡", "😇", "👑"][i]}</span>
-                    <div>
-                      {t}
-                      <small>
-                        {
-                          [
-                            "24 小時內還清",
-                            "本組墊付次數最多",
-                            "付出最後一筆，讓全組結清",
-                          ][i]
-                        }
+                  </section>
+                ) : page === "明細" ? (
+                  <section>
+                    <h2>
+                      <ReceiptText />
+                      {g.personal
+                        ? day
+                          ? day.slice(5) + " 明細"
+                          : "本月明細"
+                        : "群組帳目"}
+                      <small>{entries.length} 筆</small>
+                      <button
+                        className="sub ml-auto"
+                        onClick={() => show("修改紀錄")}
+                      >
+                        <History />
+                        修改紀錄
+                      </button>
+                    </h2>
+                    {g.personal && (
+                      <>
+                        <div className="tabs">
+                          {["全部", "收入", "支出"].map((title, k) => (
+                            <button
+                              key={k}
+                              aria-pressed={kind === [-1, 1, 0][k]}
+                              className={
+                                "btn flex-1 " +
+                                (kind === [-1, 1, 0][k] ? "mint" : "")
+                              }
+                              onClick={() => setKind([-1, 1, 0][k])}
+                            >
+                              {title}
+                            </button>
+                          ))}
+                        </div>
+                        {day && (
+                          <div className="row">
+                            當日收入 {money(report.days.get(day)?.[1] || 0)} ·
+                            支出 {money(report.days.get(day)?.[0] || 0)}
+                            <button
+                              className="chip ml-auto"
+                              onClick={() => setDay("")}
+                            >
+                              整月
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {g.personal && (
+                      <small className="shareHint">
+                        目前加入的群組只計入你分攤的金額。點選群組支出可查看原帳目。
                       </small>
+                    )}
+                    {!entries.length && (
+                      <Empty
+                        filtered={g.expenses.length > 0}
+                        open={() => open("新增帳目")}
+                      />
+                    )}
+                    {entries.map((e) => (
+                      <button
+                        key={e.id}
+                        className="row w-full text-left"
+                        onClick={() =>
+                          open(e.source ? "我的分攤" : "帳目明細", e)
+                        }
+                      >
+                        <span className={"icon " + e.categoryId}>
+                          {icons[e.categoryId] || (e.income ? "💰" : "🧾")}
+                        </span>
+                        <div>
+                          <strong>{e.name}</strong>
+                          <small className="tag">
+                            {g.personal
+                              ? (e.source
+                                  ? "群組 · " + e.source.name
+                                  : e.income
+                                    ? "收入"
+                                    : "支出") +
+                                " · " +
+                                cats.find((c) => c.id === e.categoryId)?.name
+                              : names[e.payer] +
+                                " 付款 · " +
+                                e.shares.filter((s) => s.weight).length +
+                                " 人分攤"}
+                          </small>
+                          {!g.personal && (
+                            <small className="ownShare">
+                              我分攤{" "}
+                              {money(
+                                e.shares.find((s) => s.memberId === g.me)
+                                  ?.amount || 0,
+                              )}
+                            </small>
+                          )}
+                        </div>
+                        <div className="ml-auto text-right">
+                          <b
+                            className={
+                              g.personal ? (e.income ? "green" : "red") : ""
+                            }
+                          >
+                            {g.personal ? (e.income ? "+" : "−") : ""}
+                            {money(e.total)}
+                          </b>
+                          <small>
+                            {g.personal ? e.bookedOn : date(e.created)}
+                          </small>
+                        </div>
+                        <ChevronRight />
+                      </button>
+                    ))}
+                    {g.personal ? (
+                      <div className="row">
+                        {kind === 1
+                          ? "收入合計"
+                          : kind === 0
+                            ? "支出合計"
+                            : "結餘"}
+                        <b className="ml-auto">
+                          NT${" "}
+                          {entries
+                            .reduce(
+                              (a, e) =>
+                                a +
+                                (kind === -1 && !e.income ? -1 : 1) * e.total,
+                              0,
+                            )
+                            .toLocaleString("en-US")}
+                        </b>
+                      </div>
+                    ) : (
+                      <div className="row">
+                        支出合計<b className="ml-auto">NT{money(spent)}</b>
+                      </div>
+                    )}
+                  </section>
+                ) : settle ? (
+                  <section>
+                    <h2>
+                      <ArrowRightLeft />
+                      轉帳清單
+                    </h2>
+                    {!g.outstanding && <p>沒有待還款項 🎉</p>}
+                    {g.transfers.map((t, i) => (
+                      <div className="row flex-wrap transfer" key={i}>
+                        <strong className="mr-auto">
+                          {names[t.from]} → {names[t.to]}{" "}
+                          <b>{money(t.amount)}</b>
+                        </strong>
+                        <button
+                          className="chip"
+                          onClick={() => open("溫柔催款", t)}
+                        >
+                          提醒
+                        </button>
+                        <button
+                          className="btn mint"
+                          onClick={() => open("記錄還款", t)}
+                        >
+                          已還款
+                        </button>
+                      </div>
+                    ))}
+                    <div className="flex flex-wrap gap-2 mt-4">
+                      <button
+                        className="btn"
+                        onClick={() => copy([summary, ...lines].join("\n"))}
+                      >
+                        <Copy />
+                        複製結算文字
+                      </button>
+                      <Line value={[summary, ...lines].join("\n")} />
+                      <button
+                        className="btn"
+                        onClick={() => card(summary, lines)}
+                      >
+                        <Download />
+                        下載結算圖卡
+                      </button>
                     </div>
-                    <span className="ml-auto">
-                      {me.badges.some((b) => b.title === t)
-                        ? "已獲得"
-                        : "待解鎖"}
-                    </span>
-                  </div>
-                ))}
-                <button className="btn mt-3" onClick={() => show("我的群組")}>
-                  管理群組
-                </button>
-              </section>
-            )}
-            {settle && (
-              <section>
-                <h2>
-                  <History />
-                  還款紀錄
-                </h2>
-                {!g.payments.length && <p>尚無還款紀錄</p>}
-                {g.payments.map((t) => (
-                  <div className="row flex-wrap" key={t.id}>
-                    {line(t)}
-                    <small className="ml-auto">{date(t.created)}</small>
-                  </div>
-                ))}
-              </section>
-            )}
-          </div>
-          <aside>
-            {g.personal ? stats : balances}
-            {!g.personal && (
-              <button
-                className="btn w-full mt-4"
-                onClick={() => run(async () => switchTo(await personal()))}
-              >
-                個人帳本
-              </button>
-            )}
-          </aside>
-        </div>
+                  </section>
+                ) : (
+                  <section>
+                    <h2>
+                      <UserRound />
+                      {g.name} · 我的信用徽章
+                    </h2>
+                    <p>
+                      {me.name} · {balance(me)} {money(g.net[g.me])}
+                    </p>
+                    {["秒還達人", "墊錢天使", "結清王"].map((t, i) => (
+                      <div className="row" key={t}>
+                        <span className="text-3xl">
+                          {["⚡", "😇", "👑"][i]}
+                        </span>
+                        <div>
+                          {t}
+                          <small>
+                            {
+                              [
+                                "24 小時內還清",
+                                "本組墊付次數最多",
+                                "付出最後一筆，讓全組結清",
+                              ][i]
+                            }
+                          </small>
+                        </div>
+                        <span className="ml-auto">
+                          {me.badges.some((b) => b.title === t)
+                            ? "已獲得"
+                            : "待解鎖"}
+                        </span>
+                      </div>
+                    ))}
+                    <button
+                      className="btn mt-3"
+                      onClick={() => show("我的群組")}
+                    >
+                      管理群組
+                    </button>
+                  </section>
+                )}
+                {settle && (
+                  <section>
+                    <h2>
+                      <History />
+                      還款紀錄
+                    </h2>
+                    {!g.payments.length && <p>尚無還款紀錄</p>}
+                    {g.payments.map((t) => (
+                      <div className="row flex-wrap" key={t.id}>
+                        {line(t)}
+                        <small className="ml-auto">{date(t.created)}</small>
+                      </div>
+                    ))}
+                  </section>
+                )}
+              </div>
+              <aside>
+                {page === "我的" ? shortcuts : g.personal ? stats : balances}
+                {!g.personal && page !== "我的" && (
+                  <button
+                    className="btn w-full mt-4"
+                    onClick={() => run(async () => switchTo(await personal()))}
+                  >
+                    個人帳本
+                  </button>
+                )}
+              </aside>
+            </div>
+          </>
+        )}
       </main>
       {modal && (
         <div
@@ -812,73 +1061,12 @@ function App() {
                 <X />
               </button>
             </h2>
-            {modal === "我的群組" && (
-              <>
-                {!saved().some((x) => x.personal) && (
-                  <button
-                    className="row w-full"
-                    onClick={() => run(async () => switchTo(await personal()))}
-                  >
-                    個人帳本
-                  </button>
-                )}
-                {saved().map((x) => {
-                  const info = x.id === g.id ? g : owners[x.id];
-                  const owns =
-                    !x.personal &&
-                    info &&
-                    (x.id === g.id ? g.ownerId === g.me : info.owner === true);
-                  return (
-                    <div className="row" key={x.id}>
-                      <button
-                        className="flex items-center text-left gap-2 flex-1"
-                        disabled={info?.deleted}
-                        onClick={() => switchTo(x)}
-                      >
-                        {x.name}
-                        {x.id === g.id && <Check />}
-                      </button>
-                      {info?.deleted ? (
-                        <button className="chip" onClick={() => forget(x.id)}>
-                          已失效 · 移除紀錄
-                        </button>
-                      ) : owns ? (
-                        <button
-                          className="btn red"
-                          onClick={() => confirmRemoval(x, info)}
-                        >
-                          刪除群組
-                        </button>
-                      ) : !x.personal && info ? (
-                        <button className="btn red" onClick={() => leave(x)}>
-                          退出群組
-                        </button>
-                      ) : null}
-                    </div>
-                  );
-                })}
-                <div className="flex flex-wrap gap-2 mt-5">
-                  <button className="btn mint" onClick={() => show("建立群組")}>
-                    建立群組
-                  </button>
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      setDirect(false);
-                      setCode("");
-                      show("加入群組");
-                    }}
-                  >
-                    加入群組
-                  </button>
-                </div>
-              </>
-            )}
+            {modal === "我的群組" && groupList(false)}
             {modal === "退出群組" && (
               <>
                 <p>
                   確定退出「{target.name}
-                  」嗎？退出後將無法查看群組。其他成員仍可查看過往帳目及還款紀錄。
+                  」嗎？退出後將無法查看群組，個人收支也會移除這個群組的分攤。其他成員仍可查看過往帳目及還款紀錄。
                 </p>
                 {target.balance !== 0 && (
                   <p className="note">
@@ -936,7 +1124,7 @@ function App() {
                 }}
               >
                 <p>
-                  所有成員的帳目、還款和歷史紀錄都會永久刪除，無法復原。
+                  所有成員的群組帳目、還款和歷史紀錄都會永久刪除，個人收支也會移除本組分攤。
                   {target.outstanding != null &&
                     "未結清 " + money(target.outstanding)}
                 </p>
@@ -1056,6 +1244,30 @@ function App() {
                 }
               />
             )}
+            {modal === "我的分攤" && (
+              <>
+                <p>
+                  {item.source.name} · {item.bookedOn}
+                </p>
+                <h2>{item.name}</h2>
+                <div className="row">
+                  我的支出<b className="ml-auto red">{money(item.total)}</b>
+                </div>
+                <p>
+                  這筆支出由群組帳目自動帶入。若要更改金額或分攤者，請到原群組編輯。
+                </p>
+                <button
+                  className="btn mint w-full"
+                  onClick={() => {
+                    const source = saved().find((x) => x.id === item.source.id);
+                    if (source) switchTo(source, "#entry-" + item.id);
+                    else toast("已無法存取這個群組");
+                  }}
+                >
+                  查看原群組帳目 <ArrowRight />
+                </button>
+              </>
+            )}
             {modal === "帳目明細" && (
               <>
                 <p>
@@ -1079,7 +1291,8 @@ function App() {
                 {!g.personal &&
                   item.shares.map((s) => (
                     <div className="row" key={s.memberId}>
-                      {names[s.memberId]}{" "}
+                      {names[s.memberId]}
+                      {s.memberId === g.me && <small>我的分攤</small>}{" "}
                       {!s.weight
                         ? "（尾數）"
                         : item.mode === "份數"
