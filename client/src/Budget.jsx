@@ -1,19 +1,25 @@
 import React, { useState } from "react";
-import { ChartPie, CalendarDays } from "lucide-react";
+import {
+  ChartPie,
+  CalendarDays,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ChevronRight,
+} from "lucide-react";
 const cash = (n) => "$" + n.toLocaleString("en-US");
 const colors = [
-  "#22b78c",
-  "#ff805f",
-  "#7394ed",
-  "#ffc256",
-  "#a17dd9",
-  "#e2689f",
-  "#42b2cb",
-  "#96be44",
+  "#55CC73",
+  "#82B8F5",
+  "#FFE000",
+  "#19A638",
+  "#FF7254",
+  "#A3A0F5",
+  "#FFAE74",
+  "#F58BC7",
 ];
 export function Breakdown({ report, cats, select }) {
   return (
-    <section>
+    <section className="summary">
       <h2>
         <ChartPie />
         每月收支
@@ -34,12 +40,16 @@ export function Breakdown({ report, cats, select }) {
           return { segment, color, name, n, id };
         });
         return (
-          <article className="breakdown" key={i}>
+          <article className={"breakdown " + (i ? "in" : "out")} key={i}>
             <button
               className="flex justify-between w-full items-center"
               onClick={() => select(i)}
             >
-              {title}明細 ›<b className={i ? "green" : "red"}>{cash(sum)}</b>
+              <span className="trend">
+                {i ? <ArrowDownLeft /> : <ArrowUpRight />}
+              </span>
+              {title}明細<b className="ml-auto">{cash(sum)}</b>
+              <ChevronRight />
             </button>
             {sum ? (
               <>

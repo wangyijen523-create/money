@@ -1,4 +1,4 @@
-const cacheName = "zj-shell-1";
+const cacheName = "zj-shell-2";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
@@ -6,6 +6,11 @@ self.addEventListener("install", (event) =>
       const html = await fetch("/");
       await cache.addAll([
         "/icon-192.png",
+        "/mark.svg",
+        "/note.svg",
+        "/wallet.svg",
+        "/fonts/archivo.woff2",
+        "/fonts/tc.woff2",
         "/icon-512.png",
         "/manifest.webmanifest",
         ...Array.from(

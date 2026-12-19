@@ -10,12 +10,10 @@ export async function api(path, body, method, secret) {
   });
   if (r.ok && r.headers.get("Content-Type")?.startsWith("image/"))
     return r.blob();
-  const data = await r
-    .json()
-    .catch(() => ({
-      error:
-        r.status === 413 ? "照片過大，請選較小的圖片" : "連線失敗，請稍後再試",
-    }));
+  const data = await r.json().catch(() => ({
+    error:
+      r.status === 413 ? "照片過大，請選較小的圖片" : "連線失敗，請稍後再試",
+  }));
   if (!r.ok)
     throw Object.assign(Error(data.error || "請稍後再試"), {
       status: r.status,
@@ -34,18 +32,24 @@ export function card(title, lines) {
   );
   c.width = 1080;
   c.height = 420 + rows.length * 78;
-  x.fillStyle = "#99eacb";
+  x.fillStyle = "#55CC73";
   x.fillRect(0, 0, c.width, c.height);
-  x.fillStyle = "#fffaf0";
+  x.fillStyle = "#FAFAF5";
   x.beginPath();
   x.roundRect(44, 44, 992, c.height - 88, 48);
   x.fill();
-  x.fillStyle = "#17463b";
-  x.font = "bold 50px sans-serif";
+  x.fillStyle = "#111111";
+  x.lineWidth = 6;
+  x.stroke();
+  x.fillStyle = "#ffe000";
+  x.fillRect(90, 96, 900, 92);
+  x.strokeRect(90, 96, 900, 92);
+  x.fillStyle = "#111";
+  x.font = "900 50px Archivo, sans-serif";
   x.fillText(title, 100, 160, 880);
-  x.font = "42px sans-serif";
+  x.font = "bold 42px Archivo, sans-serif";
   rows.forEach((s, i) => x.fillText(s, 100, 270 + 78 * i, 880));
-  x.fillStyle = "#eb6040";
+  x.fillStyle = "#111111";
   x.fillText("債見！  ✦  下次再一起玩", 100, c.height - 100);
   const a = document.createElement("a");
   a.download = "債見.png";

@@ -214,6 +214,7 @@ export default function Entry({
                 type="button"
                 className={"btn flex-1 " + (mode === v ? "mint" : "")}
                 key={v}
+                aria-pressed={mode === v}
                 onClick={() =>
                   patch({
                     mode: v,

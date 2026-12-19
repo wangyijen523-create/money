@@ -1,3 +1,4 @@
+import { Amount, Flow, Empty, Pop } from "./Pop";
 import { Breakdown, Daily } from "./Budget";
 import { today, summarize } from "./budget";
 import { parseInvite, makeInvite } from "./invite";
@@ -24,7 +25,9 @@ import {
   Check,
   PartyPopper,
   Send,
-  Coins,
+  CalendarDays,
+  ArrowUpRight,
+  BookOpen,
 } from "lucide-react";
 import Entry from "./Entry";
 import { api, card } from "./cards";
@@ -75,82 +78,8 @@ const { id: invite, code: initialCode } = parseInvite(originalLink);
 const alreadyJoined = groups.some((x) => x.id === invite);
 if (invite) history.replaceState(null, "", "/");
 
-function Art() {
-  return (
-    <svg
-      className="art"
-      viewBox="0 0 410 210"
-      fill="none"
-      stroke="#153d34"
-      strokeWidth="3.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <ellipse
-        fill="#66cfa9"
-        stroke="none"
-        cx="220"
-        cy="187"
-        rx="102"
-        ry="10"
-      />
-      <path
-        strokeDasharray="6 9"
-        strokeWidth="2"
-        d="M0 144Q101 186 93 113T49 109T164 75M319 113Q380 145 420 42"
-      />
-      <path d="M180 138q-1 33-40 27M223 135l22 24 18-9" strokeWidth="6" />
-      <path
-        fill="#ff815d"
-        d="M151 159l-6 23-37-13q0-25 20-23l9 11zM254 149l16-13q23 0 17 17l-28 16z"
-      />
-      <path stroke="white" d="M115 168l26 9M266 161l17-10" />
-      <path d="M158 97Q119 110 111 76M260 86Q310 98 314 59" strokeWidth="5" />
-      <g fill="#fffdf4">
-        <path d="M110 82q-20-2-14-12l5-1q-8-15 1-16l8 12q8-8 9 4l-3 10zM307 61q-10-14-2-17l5 3q4-24 11-15l-1 13q13-9 13 2l-13 15z" />
-        <g transform="rotate(10 212 97)">
-          <path d="M156 39q0-16 15-16h82q15 0 15 15v111l-14-9-14 10-14-10-14 10-14-10-14 10-14-10-14 10z" />
-          <path
-            d="M177 44h41m14 0h13m-68 74h32m13 0h21"
-            stroke="#80daba"
-            strokeWidth="6"
-          />
-          <path d="M187 71v8m48-8v8" strokeWidth="8" />
-          <path fill="#ff846b" d="M198 82h26q-12 32-26 0Z" />
-          <path stroke="#ff9e81" strokeWidth="7" d="M174 88h10m55 0h10" />
-        </g>
-      </g>
-      {[
-        [61, 45, -21],
-        [349, 131, 23],
-      ].map(([x, y, r]) => (
-        <g
-          key={x}
-          transform={"translate(" + x + " " + y + ") rotate(" + r + ")"}
-        >
-          <ellipse fill="#ffac49" cx="-5" rx="22" ry="24" />
-          <ellipse fill="#ffdb65" rx="21" ry="24" />
-          <text
-            y="9"
-            textAnchor="middle"
-            strokeWidth="1"
-            fill="#163f35"
-            fontSize="26"
-            fontWeight="bold"
-          >
-            $
-          </text>
-        </g>
-      ))}
-      <path
-        fill="#fff9c0"
-        d="M126 19q0 15 14 16-14 1-14 16 0-15-14-16 14-1 14-16ZM363 39q0 20 16 20-16 0-16 20 0-20-16-20 16 0 16-20ZM66 164l5 9 9 4-9 4-5 10-4-10-10-4 10-4z"
-      />
-    </svg>
-  );
-}
 function App() {
+  const [burst, celebrateSave] = useState(0);
   const [group, choose] = useState(
     groups.find((x) => x.id === (invite || localStorage.current)) ||
       groups.find((x) => x.personal),
@@ -203,6 +132,27 @@ function App() {
     show("刪除群組");
   }
 
+  useEffect(() => {
+    if (!modal) return;
+    const dialog = document.querySelector("[role=dialog]");
+    if (!dialog) return;
+    function trap(event) {
+      if (event.key !== "Tab") return;
+      const items = [
+        ...dialog.querySelectorAll(
+          "button:not(:disabled), input:not(:disabled), select, a[href]",
+        ),
+      ].filter((e) => e.getClientRects().length);
+      if (!items.length) return;
+      const boundary = event.shiftKey ? items[0] : items.at(-1);
+      if (document.activeElement === boundary) {
+        event.preventDefault();
+        (event.shiftKey ? items.at(-1) : items[0]).focus();
+      }
+    }
+    dialog.addEventListener("keydown", trap);
+    return () => dialog.removeEventListener("keydown", trap);
+  }, [modal, !!g]);
   const [month, changeMonth] = useState(today().slice(0, 7));
   const [day, setDay] = useState("");
   const [kind, setKind] = useState(-1);
@@ -334,10 +284,12 @@ function App() {
         go("群組");
       }
       refresh(await request());
+      if (method !== "DELETE") celebrateSave((v) => v + 1);
       toast(r.message);
     });
   }
   function open(title, x) {
+    say("");
     pick(x);
     show(title);
     pay(x?.amount || "");
@@ -396,6 +348,20 @@ function App() {
   );
   const period = g.personal && (
     <section className="period">
+      <h2>
+        <CalendarDays />
+        日期篩選
+        <svg
+          className="scribble"
+          viewBox="0 0 84 32"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3.4"
+          strokeLinecap="round"
+        >
+          <path d="M3 17Q24-2 13 16T33 14T49 16T65 14T81 13" />
+        </svg>
+      </h2>
       <label>
         統計月份
         <input
@@ -432,7 +398,7 @@ function App() {
           go("收支");
         }}
       >
-        全月統整
+        全月統整 <ArrowUpRight />
       </button>
     </section>
   );
@@ -476,13 +442,14 @@ function App() {
       <header>
         <div className="wrap flex items-center">
           <button className="brand" onClick={() => go("群組")}>
-            <img src="/icon-192.png" />
+            <img src="/mark.svg" alt="" />
             債見<span>!</span>
           </button>
           <nav>
             {menu.map(([t, I]) => (
               <button
                 key={t}
+                aria-current={page === t ? "page" : undefined}
                 className={page === t ? "active" : ""}
                 onClick={() => nav(t)}
               >
@@ -498,83 +465,92 @@ function App() {
           >
             {dark ? <Sun /> : <Moon />}
           </button>
-          <button className="ml-3" onClick={() => go("我的")}>
+          <button
+            aria-label="我的帳本與徽章"
+            className="ml-3"
+            onClick={() => go("我的")}
+          >
             {avatar(me, g.members.indexOf(me))}
           </button>
         </div>
       </header>
       <main className="wrap">
-        <div className="top">
-          <button className="title" onClick={() => show("我的群組")}>
-            <span>{g.personal ? "📒" : "🌱"}</span>
-            {g.name}
-            <ChevronDown />
-          </button>
-          <div className="stack ml-auto">{active.slice(0, 5).map(avatar)}</div>
-          {g.personal ? (
-            <button className="btn" onClick={() => show("我的群組")}>
-              <Users />
-              群組管理
+        <div className="headTools">
+          <div className="top">
+            <button className="title" onClick={() => show("我的群組")}>
+              <span className="bookmark">
+                {g.personal ? <BookOpen /> : <Users />}
+              </span>
+              {g.name}
+              <ChevronDown />
             </button>
-          ) : (
-            <button className="btn" onClick={() => show("邀請成員")}>
-              <UserPlus />
-              邀請
-            </button>
-          )}
-        </div>
-        {!g.personal && (
-          <div className="groupTools">
-            <button className="btn" onClick={() => show("我的群組")}>
-              <Users />
-              群組管理
-            </button>
-            {g.ownerId === g.me ? (
-              <button
-                className="btn red"
-                onClick={() => confirmRemoval(group, g)}
-              >
-                刪除群組
+            <div className="stack ml-auto">
+              {!g.personal && active.slice(0, 5).map(avatar)}
+            </div>
+            {g.personal ? (
+              <button className="btn" onClick={() => show("我的群組")}>
+                <Users />
+                群組管理
               </button>
             ) : (
-              <button className="btn red" onClick={() => leave(group)}>
-                退出群組
+              <button className="btn" onClick={() => show("邀請成員")}>
+                <UserPlus />
+                邀請
               </button>
             )}
           </div>
-        )}
-        <div className="hero">
-          <Art />
-          <div className="relative">
-            <div className="flex gap-2 items-center font-bold">
-              <Coins />
-              {g.personal ? month + " 收支結餘" : "群組未結清總額"}
+          {!g.personal && (
+            <div className="groupTools">
+              <button className="btn" onClick={() => show("我的群組")}>
+                <Users />
+                群組管理
+              </button>
+              {g.ownerId === g.me ? (
+                <button
+                  className="btn red"
+                  onClick={() => confirmRemoval(group, g)}
+                >
+                  刪除群組
+                </button>
+              ) : (
+                <button className="btn red" onClick={() => leave(group)}>
+                  退出群組
+                </button>
+              )}
             </div>
-            <div
-              className="amount"
-              style={
-                Math.abs(amountShown) >= 1000000
-                  ? { fontSize: "clamp(18px,4.5vw,34px)" }
-                  : {}
-              }
-            >
-              <span>NT$</span> {amountShown.toLocaleString("en-US")}
-            </div>
-            <div className="flex items-center gap-2 font-semibold text-sm">
-              <span className="dot" />
-              {g.personal
-                ? "收入 " + money(earned) + " · 支出 " + money(spent)
-                : g.outstanding
-                  ? "距離結清還有 " + g.transfers.length + " 筆"
-                  : "全部結清，債見！"}
-            </div>
-          </div>
-          <button className="btn coral" onClick={() => open("新增帳目")}>
-            <Plus />
-            新增帳目
-          </button>
+          )}
         </div>
-        {period}
+        <div className={"overview " + (g.personal ? "" : "team")}>
+          <div className="hero">
+            <img className="art" src="/wallet.svg" alt="" />
+            <div className="balanceCopy">
+              <div className="balanceTitle">
+                {g.personal ? (
+                  <>
+                    <span>{month.replace("-", " / ")}</span>收支結餘
+                  </>
+                ) : (
+                  "群組未結清總額"
+                )}
+              </div>
+              <Amount value={amountShown} />
+              {g.personal ? (
+                <Flow {...{ earned, spent, money }} />
+              ) : (
+                <div className="due">
+                  {g.outstanding
+                    ? "距離結清還有 " + g.transfers.length + " 筆"
+                    : "全部結清，債見！"}
+                </div>
+              )}
+            </div>
+            <button className="btn coral" onClick={() => open("新增帳目")}>
+              <Plus />
+              新增帳目
+            </button>
+          </div>
+          {period}
+        </div>
         <div className="cols">
           <div className="space-y-5 min-w-0">
             {g.personal && page === "收支" ? (
@@ -614,10 +590,11 @@ function App() {
                 </h2>
                 {g.personal && (
                   <>
-                    <div className="flex gap-2">
+                    <div className="tabs">
                       {["全部", "收入", "支出"].map((title, k) => (
                         <button
                           key={k}
+                          aria-pressed={kind === [-1, 1, 0][k]}
                           className={
                             "btn flex-1 " +
                             (kind === [-1, 1, 0][k] ? "mint" : "")
@@ -642,7 +619,12 @@ function App() {
                     )}
                   </>
                 )}
-                {!entries.length && <p>目前沒有符合的帳目。</p>}
+                {!entries.length && (
+                  <Empty
+                    filtered={g.expenses.length > 0}
+                    open={() => open("新增帳目")}
+                  />
+                )}
                 {entries.map((e) => (
                   <button
                     key={e.id}
@@ -654,7 +636,7 @@ function App() {
                     </span>
                     <div>
                       <strong>{e.name}</strong>
-                      <small>
+                      <small className="tag">
                         {g.personal
                           ? (e.income ? "收入" : "支出") +
                             " · " +
@@ -707,8 +689,10 @@ function App() {
                 </h2>
                 {!g.outstanding && <p>沒有待還款項 🎉</p>}
                 {g.transfers.map((t, i) => (
-                  <div className="row flex-wrap" key={i}>
-                    <strong className="mr-auto">{line(t)}</strong>
+                  <div className="row flex-wrap transfer" key={i}>
+                    <strong className="mr-auto">
+                      {names[t.from]} → {names[t.to]} <b>{money(t.amount)}</b>
+                    </strong>
                     <button
                       className="chip"
                       onClick={() => open("溫柔催款", t)}
@@ -810,10 +794,21 @@ function App() {
             if (e.target === e.currentTarget && !busy) show("");
           }}
         >
-          <section role="dialog" aria-label={modal}>
+          <section
+            key={modal}
+            role="dialog"
+            aria-modal="true"
+            aria-label={modal}
+            data-modal={modal}
+          >
             <h2>
               {modal}
-              <button className="ml-auto round" onClick={() => show("")}>
+              <button
+                autoFocus
+                aria-label="關閉"
+                className="ml-auto round"
+                onClick={() => show("")}
+              >
                 <X />
               </button>
             </h2>
@@ -1226,9 +1221,12 @@ function App() {
         </div>
       )}
       {(msg || busy) && <div role="status">{busy ? "處理中…" : msg}</div>}
+      <Pop id={burst} />
       {party && (
         <div className="party">
-          <PartyPopper size={72} /> 債見！ 🎉
+          <div>
+            <PartyPopper size={56} /> 債見！
+          </div>
         </div>
       )}
     </>
