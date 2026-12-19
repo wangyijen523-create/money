@@ -25,6 +25,9 @@ React 18、Vite、Tailwind CSS、Lucide React、Express、Multer、Prisma 6 與 
 │       ├── main.jsx
 │       ├── Receipt.jsx
 │       ├── Entry.jsx
+│       ├── budget.js
+│       ├── Budget.jsx
+│       ├── invite.js
 │       ├── cards.js
 │       └── style.css
 └── server/
@@ -32,6 +35,8 @@ React 18、Vite、Tailwind CSS、Lucide React、Express、Multer、Prisma 6 與 
     ├── ai.js
     ├── settlement.js
     ├── settlement.test.js
+    ├── budget.test.js
+    ├── invite.test.js
     ├── integration.js
     └── prisma/
         ├── schema.prisma
@@ -41,7 +46,8 @@ React 18、Vite、Tailwind CSS、Lucide React、Express、Multer、Prisma 6 與 
             ├── 001_init/migration.sql
             ├── 002_personal/migration.sql
             ├── 003_receipts/migration.sql
-            └── 004_leave/migration.sql
+            ├── 004_leave/migration.sql
+            └── 005_budget/migration.sql
 ```
 
 ## 本機啟動
@@ -61,7 +67,13 @@ npm install
 npm run dev
 ```
 
-開啟 http://localhost:5173 。Vite 代理 /api 至 3000 埠。若更改 PORT，開發時請一併改 client/vite.config.js。啟動會自動產生 Prisma Client、套用 migration 並建立 8 種類別。重複執行 seed 會保留已存在的群組和帳目異動。
+開啟 http://localhost:5173 。Vite 代理 /api 至 3000 埠。若更改 PORT，開發時請一併改 client/vite.config.js。啟動會自動產生 Prisma Client、套用 migration 並建立 8 種支出類別及 7 種收入類別。重複執行 seed 會保留已存在的群組和帳目異動。
+
+## 個人收支
+
+選「統計月份」查看整月結餘及收入、支出兩張類別圓餅圖。選「單日明細」或點全月統整的日期可查當日交易，切換全部、收入或支出。新增與編輯時可修改記帳日期。舊資料以台灣時間回填日期。
+
+在記帳表單先選收支類型，再點「新增或刪除類別」。預設與自訂選項都能刪除，僅影響目前個人帳本，歷史帳目保留。重新新增同名類別可恢復。
 
 ## 三分鐘試用
 
@@ -99,7 +111,7 @@ git push -u origin main
 
 ## 升級與刪除群組
 
-部署時套用 002_personal、003_receipts 與 004_leave。既有群組以最早的成員 CUID 判定建立者，舊邀請碼仍可搭配原群組連結使用。舊示範帳本停止公開存取，資料庫中的歷史資料不會清除。新版 seed 只建立類別。
+部署時套用 002_personal、003_receipts、004_leave 與 005_budget。既有群組以最早的成員 CUID 判定建立者，舊邀請碼仍可搭配原群組連結使用。舊示範帳本停止公開存取，資料庫中的歷史資料不會清除。新版 seed 只建立類別。
 
 建立者可在群組首頁點「刪除群組」，也能從個人帳本的「群組管理」點群組名稱旁的「刪除群組」，再輸入完整名稱確認。請使用建立群組時的同一個瀏覽器。所有成員的群組資料、帳目、徽章及還款將在同一筆交易中永久刪除。私人群組的刪除不影響個人帳本。
 

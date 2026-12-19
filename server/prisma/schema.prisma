@@ -8,6 +8,8 @@ datasource db {
 }
 
 model Group {
+  hiddenCategories String[] @default([])
+  categories Category[]
   personal Boolean @default(false)
   ownerId String?
   legacyCode String?
@@ -38,6 +40,10 @@ model Member {
 }
 
 model Category {
+  income Boolean @default(false)
+  groupId String?
+  group Group? @relation(fields:[groupId],references:[id],onDelete:Cascade)
+  @@index([groupId])
   id       String       @id
   name     String
   items    CommonItem[]
@@ -53,6 +59,7 @@ model CommonItem {
 }
 
 model Expense {
+  bookedOn String?
   receipt Receipt?
   income Boolean @default(false)
   id         String         @id @default(cuid())

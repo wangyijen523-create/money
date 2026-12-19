@@ -142,7 +142,7 @@ await call(
   {
     payer: own.me,
     quantity: 1,
-    categoryId: "other",
+    categoryId: "salary",
     income: true,
     name: "工讀",
     total: 5000,
@@ -209,3 +209,77 @@ await call(
 );
 assert.equal((await fetch(photoUrl, { headers })).status, 404);
 console.log("Receipt checks OK");
+const categoryPath = ownPath + "/categories";
+const custom = await call(
+  categoryPath,
+  { name: "助教費", income: true, revision: 3 },
+  personal.secret,
+);
+const second = await call("groups", {
+  personal: true,
+  name: "第二本",
+  nick: "測試者",
+});
+const isolated = await call("g/" + second.id, null, second.secret);
+assert.equal(
+  isolated.categories.some((c) => c.id === custom.id),
+  false,
+);
+const incomeEntry = {
+  ...data,
+  bookedOn: "2024-02-29",
+  categoryId: custom.id,
+  revision: 4,
+};
+await call(
+  "g/" + second.id + "/expenses",
+  {
+    ...incomeEntry,
+    revision: 0,
+    payer: isolated.me,
+    weights: { [isolated.me]: 1 },
+  },
+  second.secret,
+  400,
+);
+await call(
+  ownPath + "/expenses",
+  { ...incomeEntry, bookedOn: "2025-02-29" },
+  personal.secret,
+  400,
+);
+await call(
+  ownPath + "/expenses",
+  { ...incomeEntry, income: false },
+  personal.secret,
+  400,
+);
+await call(ownPath + "/expenses", incomeEntry, personal.secret);
+await call(
+  categoryPath,
+  { revision: 5, removeId: custom.id, income: true },
+  personal.secret,
+);
+const previous = await call(ownPath, null, personal.secret);
+assert.equal(
+  previous.expenses.find((e) => e.categoryId === custom.id).bookedOn,
+  "2024-02-29",
+);
+assert.ok(previous.hiddenCategories.includes(custom.id));
+await call(
+  ownPath + "/expenses",
+  { ...incomeEntry, revision: 6 },
+  personal.secret,
+  400,
+);
+assert.equal(
+  (
+    await call(
+      categoryPath,
+      { name: "助教費", income: true, revision: 6 },
+      personal.secret,
+    )
+  ).id,
+  custom.id,
+);
+console.log("Budget checks OK");

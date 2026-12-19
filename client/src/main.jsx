@@ -1,3 +1,5 @@
+import { Breakdown, Daily } from "./Budget";
+import { today, summarize } from "./budget";
 import { parseInvite, makeInvite } from "./invite";
 import { Preview } from "./Receipt";
 import React, { useEffect, useState } from "react";
@@ -154,7 +156,6 @@ function App() {
       groups.find((x) => x.personal),
   );
   const [g, set] = useState(),
-    [cats, catalog] = useState([]),
     [page, go] = useState("群組"),
     [modal, show] = useState(
       invite && !groups.some((x) => x.id === invite) ? "加入群組" : "",
@@ -202,10 +203,9 @@ function App() {
     show("刪除群組");
   }
 
-  const [month, changeMonth] = useState(monthKey(Date.now()));
-  function monthKey(value) {
-    return new Date(+new Date(value) + 28800000).toISOString().slice(0, 7);
-  }
+  const [month, changeMonth] = useState(today().slice(0, 7));
+  const [day, setDay] = useState("");
+  const [kind, setKind] = useState(-1);
   async function personal() {
     const existing = saved().find((x) => x.personal);
     if (existing) return existing;
@@ -245,7 +245,6 @@ function App() {
   }
   useEffect(() => {
     run(async () => {
-      catalog(await api("catalog"));
       const x = group || (await personal());
       choose(x);
       if (alreadyJoined) {
@@ -327,8 +326,11 @@ function App() {
       }
       const r = await request(path, payload, method);
       show("");
-      if (g.personal && path === "expenses") {
-        changeMonth(monthKey(Date.now()));
+      if (g.personal && body.bookedOn && method !== "DELETE") {
+        changeMonth(body.bookedOn.slice(0, 7));
+        if (day) setDay(body.bookedOn);
+        if (kind !== -1) setKind(Number(!!body.income));
+
         go("群組");
       }
       refresh(await request());
@@ -366,50 +368,72 @@ function App() {
   const summary = g.name + " 結算";
   const settle = page === "結算";
   const me = g.members.find((m) => m.id === g.me);
+  const cats = g.categories;
+  const report = summarize(g.expenses, month);
   const entries = g.personal
-    ? g.expenses.filter((e) => monthKey(e.created) === month)
+    ? report.monthly.filter(
+        (e) =>
+          (!day || e.bookedOn === day) &&
+          (kind === -1 || Number(e.income) === kind),
+      )
     : g.expenses;
-  const sum = (income) =>
-    entries
-      .filter((e) => !!e.income === income)
-      .reduce((s, e) => s + e.total, 0);
-  const spent = sum(false),
-    earned = sum(true);
+  const spent = g.personal
+    ? report.totals[0]
+    : entries.reduce((sum, e) => sum + e.total, 0);
+  const earned = report.totals[1];
   const amountShown = g.personal ? earned - spent : g.outstanding;
   const stats = (
-    <section>
-      <h2>
-        <Wallet />
-        每月收支
-      </h2>
+    <Breakdown
+      report={report}
+      cats={cats}
+      select={(i) => {
+        setDay("");
+        setKind(i);
+        go("群組");
+        window.scrollTo(0, 0);
+      }}
+    />
+  );
+  const period = g.personal && (
+    <section className="period">
       <label>
-        選擇月份
+        統計月份
         <input
           type="month"
           value={month}
           onChange={(e) => {
-            if (e.target.value) changeMonth(e.target.value);
+            if (e.target.value) {
+              changeMonth(e.target.value);
+              setDay("");
+            }
           }}
         />
       </label>
-      <div className="row">
-        收入<b className="ml-auto green">{money(earned)}</b>
-      </div>
-      <div className="row">
-        支出<b className="ml-auto red">{money(spent)}</b>
-      </div>
-      {cats.map((c) => {
-        const n = entries
-          .filter((e) => !e.income && e.categoryId === c.id)
-          .reduce((v, e) => v + e.total, 0);
-        return n ? (
-          <div className="row" key={c.id}>
-            {icons[c.id]} {c.name}
-            <b className="ml-auto">{money(n)}</b>
-          </div>
-        ) : null;
-      })}
-      <small>只有這個瀏覽器持有個人帳本憑證。清除網站資料後無法復原。</small>
+      <label>
+        單日明細
+        <input
+          type="date"
+          value={day}
+          onChange={(e) => {
+            const d = e.target.value;
+            setDay(d);
+            if (d) {
+              changeMonth(d.slice(0, 7));
+              go("群組");
+            }
+          }}
+        />
+      </label>
+      <button
+        className="btn mint"
+        onClick={() => {
+          setDay("");
+          setKind(-1);
+          go("收支");
+        }}
+      >
+        全月統整
+      </button>
     </section>
   );
   const balances = (
@@ -550,10 +574,18 @@ function App() {
             新增帳目
           </button>
         </div>
+        {period}
         <div className="cols">
           <div className="space-y-5 min-w-0">
             {g.personal && page === "收支" ? (
-              stats
+              <Daily
+                report={report}
+                choose={(d) => {
+                  setDay(d);
+                  setKind(-1);
+                  go("群組");
+                }}
+              />
             ) : g.personal && page === "我的" ? (
               <section>
                 <h2>我的帳本</h2>
@@ -566,7 +598,11 @@ function App() {
               <section>
                 <h2>
                   <ReceiptText />
-                  {g.personal ? "個人收支" : "群組帳目"}
+                  {g.personal
+                    ? day
+                      ? day.slice(5) + " 明細"
+                      : "本月明細"
+                    : "群組帳目"}
                   <small>{entries.length} 筆</small>
                   <button
                     className="sub ml-auto"
@@ -576,7 +612,37 @@ function App() {
                     修改紀錄
                   </button>
                 </h2>
-                {!entries.length && <p>還沒有帳目，來記第一筆吧！</p>}
+                {g.personal && (
+                  <>
+                    <div className="flex gap-2">
+                      {["全部", "收入", "支出"].map((title, k) => (
+                        <button
+                          key={k}
+                          className={
+                            "btn flex-1 " +
+                            (kind === [-1, 1, 0][k] ? "mint" : "")
+                          }
+                          onClick={() => setKind([-1, 1, 0][k])}
+                        >
+                          {title}
+                        </button>
+                      ))}
+                    </div>
+                    {day && (
+                      <div className="row">
+                        當日收入 {money(report.days.get(day)?.[1] || 0)} · 支出{" "}
+                        {money(report.days.get(day)?.[0] || 0)}
+                        <button
+                          className="chip ml-auto"
+                          onClick={() => setDay("")}
+                        >
+                          整月
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+                {!entries.length && <p>目前沒有符合的帳目。</p>}
                 {entries.map((e) => (
                   <button
                     key={e.id}
@@ -584,7 +650,7 @@ function App() {
                     onClick={() => open("帳目明細", e)}
                   >
                     <span className={"icon " + e.categoryId}>
-                      {icons[e.categoryId]}
+                      {icons[e.categoryId] || (e.income ? "💰" : "🧾")}
                     </span>
                     <div>
                       <strong>{e.name}</strong>
@@ -608,15 +674,30 @@ function App() {
                         {g.personal ? (e.income ? "+" : "−") : ""}
                         {money(e.total)}
                       </b>
-                      <small>{date(e.created)}</small>
+                      <small>{g.personal ? e.bookedOn : date(e.created)}</small>
                     </div>
                     <ChevronRight />
                   </button>
                 ))}
-                <div className="row">
-                  支出合計
-                  <b className="ml-auto">NT{money(spent)}</b>
-                </div>
+                {g.personal ? (
+                  <div className="row">
+                    {kind === 1 ? "收入合計" : kind === 0 ? "支出合計" : "結餘"}
+                    <b className="ml-auto">
+                      NT${" "}
+                      {entries
+                        .reduce(
+                          (a, e) =>
+                            a + (kind === -1 && !e.income ? -1 : 1) * e.total,
+                          0,
+                        )
+                        .toLocaleString("en-US")}
+                    </b>
+                  </div>
+                ) : (
+                  <div className="row">
+                    支出合計<b className="ml-auto">NT{money(spent)}</b>
+                  </div>
+                )}
               </section>
             ) : settle ? (
               <section>
@@ -710,17 +791,7 @@ function App() {
             )}
           </div>
           <aside>
-            {g.personal ? (
-              page === "收支" ? (
-                <button className="btn mint w-full" onClick={() => go("群組")}>
-                  返回個人帳本
-                </button>
-              ) : (
-                stats
-              )
-            ) : (
-              balances
-            )}
+            {g.personal ? stats : balances}
             {!g.personal && (
               <button
                 className="btn w-full mt-4"
@@ -963,6 +1034,12 @@ function App() {
             {["新增帳目", "編輯帳目"].includes(modal) && (
               <Entry
                 {...{ cats, request, run }}
+                refresh={refresh}
+                initialIncome={kind === 1}
+                initialDate={
+                  day ||
+                  (month === today().slice(0, 7) ? today() : month + "-01")
+                }
                 g={{
                   ...g,
                   members: g.members
@@ -987,7 +1064,14 @@ function App() {
             {modal === "帳目明細" && (
               <>
                 <p>
-                  {icons[item.categoryId]} {item.name} × {item.quantity} ·{" "}
+                  {g.personal && (
+                    <small>
+                      {item.bookedOn} ·{" "}
+                      {cats.find((c) => c.id === item.categoryId)?.name}
+                    </small>
+                  )}
+                  {icons[item.categoryId] || (item.income ? "💰" : "🧾")}{" "}
+                  {item.name} × {item.quantity} ·{" "}
                   {g.personal
                     ? item.income
                       ? "收入"
@@ -1038,8 +1122,10 @@ function App() {
                       (e, i) =>
                         e && (
                           <p key={i}>
-                            {i ? "後" : "前"} · {icons[e.categoryId]} {e.name} ×{" "}
-                            {e.quantity} · {names[e.payer]} 付 {money(e.total)}
+                            {i ? "後" : "前"} ·{" "}
+                            {icons[e.categoryId] || (e.income ? "💰" : "🧾")}{" "}
+                            {e.name} × {e.quantity} · {names[e.payer]} 付{" "}
+                            {money(e.total)}
                             <small>
                               {e.mode} ·{" "}
                               {e.shares

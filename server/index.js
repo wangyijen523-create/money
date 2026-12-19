@@ -30,7 +30,9 @@ app.get("/health", async (req, res) => {
   res.send("ok");
 });
 app.get("/api/catalog", async (req, res) =>
-  res.json(await db.category.findMany()),
+  res.json(
+    await db.category.findMany({ where: { groupId: null, income: false } }),
+  ),
 );
 app.post(
   "/api/groups",
@@ -85,6 +87,7 @@ app.post(
   },
 );
 const include = {
+  categories: true,
   members: {
     select: { id: true, name: true, badges: true, leftAt: true },
     orderBy: { id: "asc" },
@@ -173,6 +176,52 @@ app.delete("/api/g/:id", async (req, res) => {
   });
   res.json({ message: "群組已刪除" });
 });
+app.post("/api/g/:id/categories", async (req, res) => {
+  const id = req.params.id;
+  const { revision, income, removeId } = req.body;
+  check(Number.isInteger(revision) && typeof income === "boolean");
+  const result = await db.$transaction(async (tx) => {
+    const row = await tx.group.updateMany({
+      where: { id, personal: true, revision },
+      data: { revision: { increment: 1 } },
+    });
+    check(row.count, "請重新整理個人帳本後再試");
+    const { hiddenCategories } = await tx.group.findUnique({ where: { id } });
+    const cats = await tx.category.findMany({
+      where: { income, OR: [{ groupId: id }, { groupId: null }] },
+    });
+    if (removeId) {
+      check(
+        cats.some((c) => c.id === removeId),
+        "找不到類別",
+      );
+      await tx.group.update({
+        where: { id },
+        data: {
+          hiddenCategories: [...new Set([...hiddenCategories, removeId])],
+        },
+      });
+      return {};
+    }
+    const name = label(req.body.name);
+    check(name.length <= 20, "類別最多 20 字");
+    const existing = cats.find((c) => c.name === name);
+    if (existing) {
+      check(hiddenCategories.includes(existing.id), "這個類別已存在");
+      await tx.group.update({
+        where: { id },
+        data: {
+          hiddenCategories: hiddenCategories.filter((x) => x !== existing.id),
+        },
+      });
+      return existing;
+    }
+    return tx.category.create({
+      data: { id: randomBytes(16).toString("hex"), groupId: id, income, name },
+    });
+  });
+  res.json(result);
+});
 app.get("/api/g/:id", async (req, res) => {
   const g = await db.$transaction(
     (tx) => tx.group.findUnique({ where: { id: req.params.id }, include }),
@@ -180,6 +229,13 @@ app.get("/api/g/:id", async (req, res) => {
   );
   if (!g) return res.status(410).json({ error: "群組已刪除" });
   delete g.legacyCode;
+  g.categories = [
+    ...(await db.category.findMany({
+      where: { groupId: null, ...(g.personal ? {} : { income: false }) },
+      orderBy: { id: "asc" },
+    })),
+    ...g.categories,
+  ];
   const count = g.members.map(
     (m) => g.expenses.filter((e) => e.payer === m.id).length,
   );
@@ -308,6 +364,31 @@ async function write(req, res) {
           quantity <= 10000 &&
           typeof categoryId === "string",
       );
+      const income = g.personal && b.income === true;
+      const cat = await tx.category.findUnique({ where: { id: categoryId } });
+      const unchanged =
+        before?.categoryId === categoryId && before.income === income;
+      check(
+        cat &&
+          (!cat.groupId || cat.groupId === groupId) &&
+          (unchanged ||
+            (cat.income === income &&
+              !g.hiddenCategories.includes(categoryId))),
+        "請選擇有效的收支類別",
+      );
+      const bookedOn = g.personal
+        ? (b.bookedOn ??
+          before?.bookedOn ??
+          new Date(Date.now() + 28800000).toISOString().slice(0, 10))
+        : null;
+      if (g.personal)
+        check(
+          typeof bookedOn === "string" &&
+            /^\d{4}-\d{2}-\d{2}$/.test(bookedOn) &&
+            Number.isFinite(Date.parse(bookedOn)) &&
+            new Date(bookedOn).toISOString().startsWith(bookedOn),
+          "日期不正確",
+        );
       let create;
       try {
         create = split(
@@ -325,7 +406,8 @@ async function write(req, res) {
         check(false, e.message);
       }
       const data = {
-        income: g.personal && b.income === true,
+        income,
+        bookedOn,
         payer,
         quantity,
         total,
