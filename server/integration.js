@@ -78,7 +78,11 @@ const photo = await fetch("http://localhost:3000/api/" + path + "/ai", {
   body: form,
   headers: { Authorization: "Bearer " + a.secret },
 });
-assert.equal((await photo.json()).total, 165);
+const noAI = await photo.json();
+assert.ok(noAI.error);
+assert.equal(noAI.total, undefined);
+assert.equal(noAI.items, undefined);
+assert.ok((await call("catalog")).every((c) => !c.items));
 assert.equal(code.length, 6);
 await call("g/demo1", null, null, 403);
 await call(path, { revision: k.revision }, b.secret, 400, "DELETE");
@@ -132,3 +136,41 @@ for (const mb of [8, 21]) {
   assert.equal(resp.status, mb === 8 ? 200 : 400);
 }
 console.log("API OK");
+const jpeg = Buffer.from(
+  "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAACAAIBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==",
+  "base64",
+);
+const entry = (await call(ownPath, null, personal.secret)).expenses[0];
+const data = { ...entry, weights: { [own.me]: 1 }, revision: 1 };
+const attachment = new FormData();
+attachment.append("entry", JSON.stringify(data));
+attachment.append(
+  "receipt",
+  new Blob([jpeg], { type: "image/jpeg" }),
+  "upload.jpg",
+);
+const endpoint =
+  "http://localhost:3000/api/" + ownPath + "/expenses/" + entry.id;
+const headers = { Authorization: "Bearer " + personal.secret };
+assert.ok(
+  (await fetch(endpoint, { method: "PUT", headers, body: attachment })).ok,
+);
+const photoUrl = endpoint + "/receipt";
+assert.equal(
+  (await fetch(photoUrl, { headers: { Authorization: "Bearer " + b.secret } }))
+    .status,
+  403,
+);
+assert.deepEqual(
+  Buffer.from(await (await fetch(photoUrl, { headers })).arrayBuffer()),
+  jpeg,
+);
+await call(
+  ownPath + "/expenses/" + entry.id,
+  { ...data, revision: 2, removePhoto: true },
+  personal.secret,
+  200,
+  "PUT",
+);
+assert.equal((await fetch(photoUrl, { headers })).status, 404);
+console.log("Receipt checks OK");

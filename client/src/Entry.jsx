@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ScanLine } from "lucide-react";
+import { Attachment } from "./Receipt";
 export default function Entry({ g, cats, edit, request, save, run }) {
   const [data, set] = useState(
     edit
@@ -21,10 +21,9 @@ export default function Entry({ g, cats, edit, request, save, run }) {
           weights: Object.fromEntries(g.members.map((m) => [m.id, 1])),
         },
   );
-  const [receipt, scan] = useState();
+
   const patch = (v) => set((d) => ({ ...d, ...v }));
-  const { categoryId, name, quantity, payer, total, weights, mode, price } =
-    data;
+  const { categoryId, name, quantity, payer, total, weights, mode } = data;
   function toggle(id, value) {
     const w = { ...weights };
     if (value === null) delete w[id];
@@ -38,61 +37,7 @@ export default function Entry({ g, cats, edit, request, save, run }) {
         save(data);
       }}
     >
-      <label className="btn mint">
-        <ScanLine />
-        拍照或上傳收據
-        <input
-          hidden
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => {
-            const f = e.target.files[0];
-            if (!f) return;
-            const form = new FormData();
-            form.append("receipt", f);
-            run(async () => {
-              if (f.size > 20 * 1024 * 1024) throw Error("圖片上限 20 MB");
-              const r = await request("ai", form);
-              scan(r);
-              patch({
-                name: (
-                  r.store +
-                  " · " +
-                  r.items.map((i) => i.name).join("、")
-                ).slice(0, 60),
-                total: r.total,
-                quantity: 1,
-                price: null,
-              });
-            });
-          }}
-        />
-      </label>
-      <small>上限 20 MB。啟用 AI 時照片會傳至 OpenAI。</small>
-      {receipt && (
-        <div className="note">
-          {receipt.mock ? "模擬範例，非照片內容" : "AI 辨識，請核對"} ·{" "}
-          {receipt.store} ${receipt.total}
-          <div>
-            {receipt.items.map((i, k) => (
-              <button
-                type="button"
-                key={k}
-                onClick={() =>
-                  patch({
-                    name: i.name,
-                    total: i.amount,
-                    quantity: 1,
-                    price: null,
-                  })
-                }
-              >
-                {i.name} ${i.amount}　
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <Attachment {...{ g, request, run, data, patch }} />
       <label>
         類別
         <select
@@ -106,26 +51,6 @@ export default function Entry({ g, cats, edit, request, save, run }) {
           ))}
         </select>
       </label>
-      <div className="flex gap-2 flex-wrap">
-        {cats
-          .find((c) => c.id === categoryId)
-          ?.items.map((i) => (
-            <button
-              type="button"
-              key={i.id}
-              className="chip"
-              onClick={() =>
-                patch({
-                  name: i.name,
-                  price: i.price,
-                  total: i.price * quantity,
-                })
-              }
-            >
-              {i.name} ${i.price}
-            </button>
-          ))}
-      </div>
       <label>
         物品名稱
         <input
@@ -147,7 +72,6 @@ export default function Entry({ g, cats, edit, request, save, run }) {
             onChange={(e) =>
               patch({
                 quantity: +e.target.value,
-                total: price ? price * e.target.value : total,
               })
             }
           />
@@ -160,7 +84,7 @@ export default function Entry({ g, cats, edit, request, save, run }) {
             min="1"
             max="100000000"
             value={total || ""}
-            onChange={(e) => patch({ total: +e.target.value, price: null })}
+            onChange={(e) => patch({ total: +e.target.value })}
           />
         </label>
       </div>

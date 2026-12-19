@@ -53,6 +53,7 @@ model CommonItem {
 }
 
 model Expense {
+  receipt Receipt?
   income Boolean @default(false)
   id         String         @id @default(cuid())
   name       String
@@ -108,4 +109,10 @@ model Change {
   action   String
   snapshot Json
   created  DateTime @default(now())
+}
+
+model Receipt {
+  expenseId String @id
+  expense Expense @relation(fields:[expenseId],references:[id],onDelete:Cascade)
+  image Bytes
 }

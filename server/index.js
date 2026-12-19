@@ -30,7 +30,7 @@ app.get("/health", async (req, res) => {
   res.send("ok");
 });
 app.get("/api/catalog", async (req, res) =>
-  res.json(await db.category.findMany({ include: { items: true } })),
+  res.json(await db.category.findMany()),
 );
 app.post(
   "/api/groups",
@@ -89,7 +89,10 @@ const include = {
     select: { id: true, name: true, badges: true },
     orderBy: { id: "asc" },
   },
-  expenses: { include: { shares: true }, orderBy: { created: "desc" } },
+  expenses: {
+    include: { receipt: { select: { expenseId: true } }, shares: true },
+    orderBy: { created: "desc" },
+  },
   payments: { orderBy: { created: "desc" } },
   history: { orderBy: { created: "desc" } },
 };
@@ -144,7 +147,12 @@ app.get("/api/g/:id", async (req, res) => {
     if (count[i] && count[i] === Math.max(...count))
       m.badges.push({ title: "墊錢天使" });
   });
-  res.json({ ...g, me: req.me.id, ...settle(g) });
+  res.json({
+    ...g,
+    receiptAI: Boolean(process.env.AI_API_KEY),
+    me: req.me.id,
+    ...settle(g),
+  });
 });
 app.post(
   "/api/g/:id/ai",
@@ -162,7 +170,33 @@ app.post(
     res.json(await generate(req.file, req.body.tone));
   },
 );
+app.get("/api/g/:id/expenses/:eid/receipt", async (req, res) => {
+  const photo = await db.receipt.findFirst({
+    where: { expenseId: req.params.eid, expense: { groupId: req.params.id } },
+  });
+  if (!photo) return res.status(404).json({ error: "找不到收據" });
+  res
+    .set("X-Content-Type-Options", "nosniff")
+    .type("image/jpeg")
+    .send(Buffer.from(photo.image));
+});
+const upload = multer({
+  limits: { files: 1, fileSize: 20 * 1024 * 1024, fields: 1 },
+}).single("receipt");
 async function write(req, res) {
+  if (req.is("multipart/form-data")) {
+    const image = req.file?.buffer;
+    check(
+      image && image[0] === 255 && image[1] === 216 && image[2] === 255,
+      "請重新選取照片",
+    );
+    try {
+      req.body = JSON.parse(req.body.entry);
+    } catch {
+      check(false);
+    }
+  }
+
   const { id: groupId, eid } = req.params,
     b = req.body;
   check(Number.isInteger(b.revision));
@@ -264,6 +298,15 @@ async function write(req, res) {
             include: { shares: true },
           });
     }
+    if (after && req.file) {
+      const image = req.file.buffer;
+      await tx.receipt.upsert({
+        where: { expenseId: after.id },
+        create: { expenseId: after.id, image },
+        update: { image },
+      });
+    } else if (after && b.removePhoto === true)
+      await tx.receipt.deleteMany({ where: { expenseId: after.id } });
     await tx.change.create({
       data: {
         groupId,
@@ -276,8 +319,9 @@ async function write(req, res) {
   });
   res.json({ message });
 }
-app.post(["/api/g/:id/expenses", "/api/g/:id/payments"], write);
-app.put("/api/g/:id/expenses/:eid", write);
+app.post("/api/g/:id/expenses", upload, write);
+app.post("/api/g/:id/payments", write);
+app.put("/api/g/:id/expenses/:eid", upload, write);
 app.delete("/api/g/:id/expenses/:eid", write);
 app.use(express.static("client/dist"));
 app.use((err, req, res, next) => {

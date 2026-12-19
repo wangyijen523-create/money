@@ -1,3 +1,4 @@
+import { Preview } from "./Receipt";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -277,7 +278,15 @@ function App() {
     });
   function save(path, body, method) {
     run(async () => {
-      const r = await request(path, { ...body, revision: g.revision }, method);
+      const { photo, ...fields } = body;
+      let payload = { ...fields, revision: g.revision };
+      if (photo) {
+        const form = new FormData();
+        form.append("entry", JSON.stringify(payload));
+        form.append("receipt", photo, "receipt.jpg");
+        payload = form;
+      }
+      const r = await request(path, payload, method);
       show("");
       if (g.personal && path === "expenses") {
         changeMonth(monthKey(Date.now()));
@@ -831,6 +840,7 @@ function App() {
                     : names[item.payer] + " 付"}{" "}
                   {money(item.total)}
                 </p>
+                {item.receipt && <Preview request={request} id={item.id} />}
                 {!g.personal && <small>{item.mode}分攤</small>}
                 {!g.personal &&
                   item.shares.map((s) => (

@@ -8,7 +8,14 @@ export async function api(path, body, method, secret) {
     },
     body: form ? body : JSON.stringify(body),
   });
-  const data = await r.json();
+  if (r.ok && r.headers.get("Content-Type")?.startsWith("image/"))
+    return r.blob();
+  const data = await r
+    .json()
+    .catch(() => ({
+      error:
+        r.status === 413 ? "照片過大，請選較小的圖片" : "連線失敗，請稍後再試",
+    }));
   if (!r.ok)
     throw Object.assign(Error(data.error || "請稍後再試"), {
       status: r.status,
