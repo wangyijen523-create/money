@@ -9,7 +9,10 @@ export async function api(path, body, method, secret) {
     body: form ? body : JSON.stringify(body),
   });
   const data = await r.json();
-  if (!r.ok) throw Error(data.error || "請稍後再試");
+  if (!r.ok)
+    throw Object.assign(Error(data.error || "請稍後再試"), {
+      status: r.status,
+    });
   return data;
 }
 export function card(title, lines) {

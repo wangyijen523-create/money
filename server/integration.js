@@ -79,4 +79,56 @@ const photo = await fetch("http://localhost:3000/api/" + path + "/ai", {
   headers: { Authorization: "Bearer " + a.secret },
 });
 assert.equal((await photo.json()).total, 165);
+assert.equal(code.length, 6);
+await call("g/demo1", null, null, 403);
+await call(path, { revision: k.revision }, b.secret, 400, "DELETE");
+await call(path, { revision: k.revision }, a.secret, 200, "DELETE");
+await call(path, null, b.secret, 410);
+const personal = await call("groups", {
+  personal: true,
+  name: "個人帳本",
+  nick: "我",
+});
+const ownPath = "g/" + personal.id;
+const own = await call(ownPath, null, personal.secret);
+await call(
+  "groups",
+  { id: personal.id, code: own.code, nick: "乙" },
+  null,
+  400,
+);
+await call(ownPath, null, b.secret, 403);
+await call(
+  ownPath + "/expenses",
+  {
+    payer: own.me,
+    quantity: 1,
+    categoryId: "other",
+    income: true,
+    name: "工讀",
+    total: 5000,
+    mode: "平均",
+    weights: { [own.me]: 1 },
+    revision: 0,
+  },
+  personal.secret,
+);
+assert.equal(
+  (await call(ownPath, null, personal.secret)).expenses[0].income,
+  true,
+);
+for (const mb of [8, 21]) {
+  const body = new FormData();
+  body.append(
+    "receipt",
+    new Blob([new Uint8Array(mb * 1024 * 1024)], { type: "image/png" }),
+    "test.png",
+  );
+  const resp = await fetch("http://localhost:3000/api/" + ownPath + "/ai", {
+    method: "POST",
+    body,
+    headers: { Authorization: "Bearer " + personal.secret },
+  });
+  assert.equal(resp.status, mb === 8 ? 200 : 400);
+}
 console.log("API OK");

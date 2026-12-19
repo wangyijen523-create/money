@@ -528,3 +528,16 @@ strong small {
     animation: none;
   }
 }
+.btn.lineShare {
+  background: #067b43;
+  color: white;
+  border: 0;
+}
+@media (max-width: 500px) {
+  .hero .relative {
+    max-width: 100%;
+  }
+  .hero .art {
+    height: 48%;
+  }
+}

@@ -8,6 +8,9 @@ datasource db {
 }
 
 model Group {
+  personal Boolean @default(false)
+  ownerId String?
+  legacyCode String?
   id       String      @id @default(cuid())
   name     String
   code     String      @unique
@@ -50,6 +53,7 @@ model CommonItem {
 }
 
 model Expense {
+  income Boolean @default(false)
   id         String         @id @default(cuid())
   name       String
   quantity   Int

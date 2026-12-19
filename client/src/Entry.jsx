@@ -51,6 +51,7 @@ export default function Entry({ g, cats, edit, request, save, run }) {
             const form = new FormData();
             form.append("receipt", f);
             run(async () => {
+              if (f.size > 20 * 1024 * 1024) throw Error("圖片上限 20 MB");
               const r = await request("ai", form);
               scan(r);
               patch({
@@ -67,7 +68,7 @@ export default function Entry({ g, cats, edit, request, save, run }) {
           }}
         />
       </label>
-      <small>上限 6 MB。啟用 AI 時照片會傳至 OpenAI。</small>
+      <small>上限 20 MB。啟用 AI 時照片會傳至 OpenAI。</small>
       {receipt && (
         <div className="note">
           {receipt.mock ? "模擬範例，非照片內容" : "AI 辨識，請核對"} ·{" "}
@@ -163,63 +164,78 @@ export default function Entry({ g, cats, edit, request, save, run }) {
           />
         </label>
       </div>
-      <label>
-        付款人
-        <select
-          value={payer}
-          onChange={(e) => patch({ payer: e.target.value })}
-        >
-          {g.members.map((m) => (
-            <option value={m.id} key={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className="flex gap-2">
-        {["平均", "金額", "份數"].map((v) => (
-          <button
-            type="button"
-            className={"btn flex-1 " + (mode === v ? "mint" : "")}
-            key={v}
-            onClick={() =>
-              patch({
-                mode: v,
-                weights: Object.fromEntries(
-                  Object.keys(weights).map((i) => [i, 1]),
-                ),
-              })
-            }
+      {g.personal ? (
+        <label>
+          收支類型
+          <select
+            value={data.income ? "收入" : "支出"}
+            onChange={(e) => patch({ income: e.target.value === "收入" })}
           >
-            {v === "平均" ? "平均分攤" : "按" + v}
-          </button>
-        ))}
-      </div>
-      <small>勾選分攤者，尾數由付款人吸收。</small>
-      {g.members.map((m) => (
-        <div className="flex justify-between items-center" key={m.id}>
+            <option>支出</option>
+            <option>收入</option>
+          </select>
+        </label>
+      ) : (
+        <>
           <label>
-            <input
-              type="checkbox"
-              checked={m.id in weights}
-              onChange={(e) => toggle(m.id, e.target.checked ? 1 : null)}
-            />{" "}
-            {m.name}
+            付款人
+            <select
+              value={payer}
+              onChange={(e) => patch({ payer: e.target.value })}
+            >
+              {g.members.map((m) => (
+                <option value={m.id} key={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
           </label>
-          {mode !== "平均" && m.id in weights && (
-            <label className="w-32">
-              <input
-                required
-                aria-label={m.name + mode}
-                type="number"
-                min="1"
-                value={weights[m.id] || ""}
-                onChange={(e) => toggle(m.id, +e.target.value)}
-              />
-            </label>
-          )}
-        </div>
-      ))}
+          <div className="flex gap-2">
+            {["平均", "金額", "份數"].map((v) => (
+              <button
+                type="button"
+                className={"btn flex-1 " + (mode === v ? "mint" : "")}
+                key={v}
+                onClick={() =>
+                  patch({
+                    mode: v,
+                    weights: Object.fromEntries(
+                      Object.keys(weights).map((i) => [i, 1]),
+                    ),
+                  })
+                }
+              >
+                {v === "平均" ? "平均分攤" : "按" + v}
+              </button>
+            ))}
+          </div>
+          <small>勾選分攤者，尾數由付款人吸收。</small>
+          {g.members.map((m) => (
+            <div className="flex justify-between items-center" key={m.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={m.id in weights}
+                  onChange={(e) => toggle(m.id, e.target.checked ? 1 : null)}
+                />{" "}
+                {m.name}
+              </label>
+              {mode !== "平均" && m.id in weights && (
+                <label className="w-32">
+                  <input
+                    required
+                    aria-label={m.name + mode}
+                    type="number"
+                    min="1"
+                    value={weights[m.id] || ""}
+                    onChange={(e) => toggle(m.id, +e.target.value)}
+                  />
+                </label>
+              )}
+            </div>
+          ))}
+        </>
+      )}
       <button className="btn coral">儲存帳目</button>
     </form>
   );

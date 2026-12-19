@@ -37,7 +37,8 @@ React 18、Vite、Tailwind CSS、Lucide React、Express、Multer、Prisma 6 與 
         ├── seed.js
         └── migrations/
             ├── migration_lock.toml
-            └── 001_init/migration.sql
+            ├── 001_init/migration.sql
+            └── 002_personal/migration.sql
 ```
 
 ## 本機啟動
@@ -57,14 +58,14 @@ npm install
 npm run dev
 ```
 
-開啟 http://localhost:5173 。Vite 代理 /api 至 3000 埠。若更改 PORT，開發時請一併改 client/vite.config.js。啟動會自動產生 Prisma Client、套用 migration 並建立 8 種類別及 2 本範例帳。重複執行 seed 會保留已存在的群組和帳目異動。
+開啟 http://localhost:5173 。Vite 代理 /api 至 3000 埠。若更改 PORT，開發時請一併改 client/vite.config.js。啟動會自動產生 Prisma Client、套用 migration 並建立 8 種類別與常用商品。重複執行 seed 會保留已存在的群組和帳目異動。
 
 ## 三分鐘試用
 
-1. 預設「墾丁三天兩夜」的五筆支出合計 NT$9,375，淨額互抵後只需轉帳 NT$2,530，共三筆。點群組名稱可切換「週五慶生會」。
-2. 示範帳本公開共用、可被任何訪客更動。勿填個資或真實收據。點「邀請 → 建立群組」，填活動名稱與暱稱。回到私人群組點邀請，將連結和邀請碼交給朋友。用無痕視窗開啟連結即可扮演第二人。未開表單時約每 7 秒同步。
+1. 初次使用會自動建立個人帳本。點新增帳目可選收入或支出，點收支可切換月份、查看分類支出。月份以台灣時間計算。個人帳本不能邀請其他成員，憑證保存在目前瀏覽器。
+2. 點群組管理 → 建立群組。點邀請並複製完整連結，朋友開啟後會自動填入 6 碼邀請碼，只需輸入暱稱。請勿公開分享此連結。也可以用另一個瀏覽器測試。未開表單時約每 7 秒同步。
 3. 選「新增帳目 → 飲料 → 珍珠奶茶」，更改數量會重算金額。選擇付款人、分攤方式和成員。點帳目查看每人負擔、編輯或刪除。修改紀錄保留操作者與前後快照。
-4. 在結算頁選「已還款」，輸入實際收到的金額。這是手動記錄，不會發動銀行轉帳。部分還款後會重新配對，請以最新清單為準。提醒可切換語氣後複製或下載 PNG，再自行分享到 LINE。
+4. 在結算頁選「已還款」，輸入實際收到的金額。這是手動記錄，不會發動銀行轉帳。部分還款後會重新配對，請以最新清單為準。提醒可切換語氣後複製或下載 PNG，點「分享到 LINE」會帶入文字，請選擇聊天室並確認送出。圖片須下載後自行附加。
 5. 「我的」顯示目前群組的徽章。連續欠款起算 24 小時內還清可得秒還達人，墊付筆數最多者並列墊錢天使，付完最後一筆者獲結清王。
 6. 正式版透過 HTTPS 或 localhost 使用。Android Chrome 選「安裝應用程式」，iOS Safari 選「分享 → 加入主畫面」。Service Worker 快取靜態介面，帳本讀寫、圖片辨識需要網路。
 
@@ -90,13 +91,19 @@ git push -u origin main
 2. 選取 main 分支，Blueprint 路徑使用根目錄 render.yaml，輸入 Blueprint 名稱。核對新加坡區的 Web Service 與 PostgreSQL。預設使用 free，若帳戶已用完免費額度，請先檢查可用方案及價格再變更 YAML。免費服務可能休眠，免費資料庫有到期限制，長期使用前請安排備份與升級。
 3. 選 Apply 或 Deploy Blueprint。Render 會自動注入內部 DATABASE_URL。ipAllowList 為空，資料庫僅允許內網連接。無需在本機執行遠端 migration。
 4. Build 執行 npm ci && npm run build。Start 執行 npm run setup && npm start，先套用 migration 與 seed，再監聽 Render 指定的 PORT。等待 /health 回應 ok，開啟 Render 提供的 HTTPS 網址。
-5. 確認兩本範例帳與結算頁可讀，使用第二台裝置測試邀請。後續推送 main 可觸發自動部署。若啟動失敗，查 Logs 中 Prisma 的錯誤碼、資料庫狀態和 DATABASE_URL 綁定。
+5. 確認個人帳本與群組管理可開啟，使用第二台裝置測試邀請。後續推送 main 可觸發自動部署。若啟動失敗，查 Logs 中 Prisma 的錯誤碼、資料庫狀態和 DATABASE_URL 綁定。
 6. 選用真實 AI 時，在 Web Service → Environment 新增 AI_API_KEY，使用 OpenAI API 金鑰，AI_MODEL 預設 gpt-4o-mini。儲存並重新部署。未設定、逾時或回應無法解析時使用內建文案及固定 165 元模擬收據。請核對店名、品項和總額後再存檔。模擬模式不會分析圖片內容。
+
+## 升級與刪除群組
+
+部署時套用 002_personal。既有群組以最早的成員 CUID 判定建立者，舊邀請碼仍可搭配原群組連結使用。舊示範帳本停止公開存取，資料庫中的歷史資料不會清除。新版 seed 只建立商品目錄。
+
+群組建立者可點群組名稱 → 刪除群組 → 輸入完整名稱確認。所有成員的群組資料、帳目、徽章及還款將在同一筆交易中永久刪除。私人群組的刪除不影響個人帳本。
 
 ## 資料與權限
 
 - 私人群組以瀏覽器 localStorage 中的隨機成員憑證識別。請使用可信裝置並保管邀請資訊。清除瀏覽器資料、切換瀏覽器或裝置無法恢復原身分。成員共管帳本，皆可編輯、刪除和替其他成員記錄還款。此設計適用互信小組。
-- 收據限 6 MB 內 JPEG、PNG、WebP，Multer 僅在記憶體處理。設定金鑰後會將收據傳至 OpenAI，催款只傳語氣。公開示範也可使用 AI，正式對外開放前請評估存取限制、API 支出與個資保護。
+- 收據限 20 MB 內 JPEG、PNG、WebP，Multer 僅在記憶體處理。設定金鑰後會將收據傳至 OpenAI，催款只傳語氣。正式對外開放前請評估存取限制、API 支出與個資保護。
 - API 以 /api 為前綴。GET /catalog 讀類別，POST /groups 建立或加入。私人群組以 Authorization Bearer 憑證存取 /g/:id。GET 讀帳本，POST /expenses 新增，PUT 或 DELETE /expenses/:eid 修改或刪除，POST /payments 還款，POST /ai 上傳 receipt 或傳入 tone。異動帶入最新 revision，過期時請重新整理後再試。
 - 平均和按份數先無條件捨去小數，尾數歸付款人。未勾選付款人時額外建立權重為零的尾數列。指定金額需合計等於總額。淨額等於墊付減分攤，加已付還款減已收還款。
 - 每組上限 16 人。排除零淨額後，以子集合動態規劃找出最多個互不相交的零和分組。每個 k 人連通分組至少需要 k−1 次轉帳，組內逐筆抵銷即可達下界。時間 O(n × 2^n)，空間 O(2^n)。

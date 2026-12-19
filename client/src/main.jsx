@@ -47,11 +47,32 @@ const icons = {
   play: "🤿",
   shop: "🛍️",
 };
-const groups = [
-  { id: "demo1", name: "墾丁三天兩夜" },
-  { id: "demo2", name: "週五慶生會" },
-  ...JSON.parse(localStorage.groups || "[]"),
-];
+const saved = () => JSON.parse(localStorage.groups || "[]");
+const groups = saved();
+function forget(id) {
+  localStorage.groups = JSON.stringify(saved().filter((x) => x.id !== id));
+  localStorage.removeItem("current");
+  location.replace("/");
+}
+function codeFrom(url) {
+  try {
+    return new URLSearchParams(new URL(url).hash.slice(1)).get("code") || "";
+  } catch {
+    return "";
+  }
+}
+function Line({ value }) {
+  return (
+    <a
+      className="btn lineShare"
+      target="_blank"
+      rel="noopener noreferrer"
+      href={"https://line.me/R/share?text=" + encodeURIComponent(value)}
+    >
+      分享到 LINE
+    </a>
+  );
+}
 const invite = new URLSearchParams(location.search).get("join");
 function Art() {
   return (
@@ -129,8 +150,9 @@ function Art() {
   );
 }
 function App() {
-  const [group] = useState(
-    groups.find((x) => x.id === (invite || localStorage.current)) || groups[0],
+  const [group, choose] = useState(
+    groups.find((x) => x.id === (invite || localStorage.current)) ||
+      groups.find((x) => x.personal),
   );
   const [g, set] = useState(),
     [cats, catalog] = useState([]),
@@ -146,6 +168,22 @@ function App() {
     [tone, style] = useState("可愛"),
     [text, write] = useState(""),
     [amount, pay] = useState("");
+  const [inviteCode, setCode] = useState(codeFrom(location.href));
+  const [month, changeMonth] = useState(monthKey(Date.now()));
+  function monthKey(value) {
+    return new Date(+new Date(value) + 28800000).toISOString().slice(0, 7);
+  }
+  async function personal() {
+    const existing = saved().find((x) => x.personal);
+    if (existing) return existing;
+    const x = await api("groups", {
+      name: "個人帳本",
+      nick: "我",
+      personal: true,
+    });
+    localStorage.groups = JSON.stringify([x, ...saved()]);
+    return x;
+  }
   const request = (path = "", body, method) =>
     api("g/" + group.id + (path ? "/" + path : ""), body, method, group.secret);
   function toast(t) {
@@ -159,6 +197,7 @@ function App() {
     try {
       await fn();
     } catch (e) {
+      if (e.status === 410 && group) return forget(group.id);
       toast(e.message);
     } finally {
       lock(false);
@@ -174,7 +213,9 @@ function App() {
   useEffect(() => {
     run(async () => {
       catalog(await api("catalog"));
-      set(await request());
+      const x = group || (await personal());
+      choose(x);
+      set(await api("g/" + x.id, undefined, "GET", x.secret));
     });
   }, []);
   useEffect(() => {
@@ -185,7 +226,9 @@ function App() {
         .then((d) => {
           if (live && d.revision > g.revision) refresh(d);
         })
-        .catch(() => {});
+        .catch((e) => {
+          if (live && e.status === 410) forget(group.id);
+        });
     sync();
     const timer = setInterval(sync, 7000);
     return () => {
@@ -236,6 +279,10 @@ function App() {
     run(async () => {
       const r = await request(path, { ...body, revision: g.revision }, method);
       show("");
+      if (g.personal && path === "expenses") {
+        changeMonth(monthKey(Date.now()));
+        go("群組");
+      }
       refresh(await request());
       toast(r.message);
     });
@@ -249,14 +296,16 @@ function App() {
   }
   function nav(title) {
     if (title === "記帳") open("新增帳目");
-    else if (title === "群組" && page === title) show("我的群組");
+    else if (title === "個人") run(async () => switchTo(await personal()));
+    else if (title === "群組" && (g.personal || page === title))
+      show("我的群組");
     else go(title);
   }
   const menu = [
     ["群組", Users],
     ["記帳", Plus],
-    ["結算", ArrowRightLeft],
-    ["我的", UserRound],
+    g.personal ? ["收支", Wallet] : ["結算", ArrowRightLeft],
+    g.personal ? ["我的", UserRound] : ["個人", Wallet],
   ];
   const avatar = (m, i) => (
     <span key={m.id} className={"avatar a" + (i % 4)} title={m.name}>
@@ -265,10 +314,56 @@ function App() {
   );
   const balance = (m) =>
     g.net[m.id] > 0 ? "應收回" : g.net[m.id] < 0 ? "應付出" : "已平衡";
-  const inviteLink = location.origin + "/?join=" + g.id;
+  const inviteLink = location.origin + "/?join=" + g.id + "#code=" + g.code;
   const summary = g.name + " 結算";
   const settle = page === "結算";
   const me = g.members.find((m) => m.id === g.me);
+  const entries = g.personal
+    ? g.expenses.filter((e) => monthKey(e.created) === month)
+    : g.expenses;
+  const sum = (income) =>
+    entries
+      .filter((e) => !!e.income === income)
+      .reduce((s, e) => s + e.total, 0);
+  const spent = sum(false),
+    earned = sum(true);
+  const amountShown = g.personal ? earned - spent : g.outstanding;
+  const stats = (
+    <section>
+      <h2>
+        <Wallet />
+        每月收支
+      </h2>
+      <label>
+        選擇月份
+        <input
+          type="month"
+          value={month}
+          onChange={(e) => {
+            if (e.target.value) changeMonth(e.target.value);
+          }}
+        />
+      </label>
+      <div className="row">
+        收入<b className="ml-auto green">{money(earned)}</b>
+      </div>
+      <div className="row">
+        支出<b className="ml-auto red">{money(spent)}</b>
+      </div>
+      {cats.map((c) => {
+        const n = entries
+          .filter((e) => !e.income && e.categoryId === c.id)
+          .reduce((v, e) => v + e.total, 0);
+        return n ? (
+          <div className="row" key={c.id}>
+            {icons[c.id]} {c.name}
+            <b className="ml-auto">{money(n)}</b>
+          </div>
+        ) : null;
+      })}
+      <small>只有這個瀏覽器持有個人帳本憑證。清除網站資料後無法復原。</small>
+    </section>
+  );
   const balances = (
     <section>
       <h2>
@@ -337,42 +432,49 @@ function App() {
       <main className="wrap">
         <div className="top">
           <button className="title" onClick={() => show("我的群組")}>
-            <span>
-              {g.id === "demo1" ? "🏝️" : g.id === "demo2" ? "🎂" : "🌱"}
-            </span>
+            <span>{g.personal ? "📒" : "🌱"}</span>
             {g.name}
             <ChevronDown />
           </button>
           <div className="stack ml-auto">
             {g.members.slice(0, 5).map(avatar)}
           </div>
-          <button className="btn" onClick={() => show("邀請成員")}>
-            <UserPlus />
-            邀請
-          </button>
+          {g.personal ? (
+            <button className="btn" onClick={() => show("我的群組")}>
+              <Users />
+              群組管理
+            </button>
+          ) : (
+            <button className="btn" onClick={() => show("邀請成員")}>
+              <UserPlus />
+              邀請
+            </button>
+          )}
         </div>
         <div className="hero">
           <Art />
           <div className="relative">
             <div className="flex gap-2 items-center font-bold">
               <Coins />
-              群組未結清總額
+              {g.personal ? month + " 收支結餘" : "群組未結清總額"}
             </div>
             <div
               className="amount"
               style={
-                g.outstanding >= 1000000
+                Math.abs(amountShown) >= 1000000
                   ? { fontSize: "clamp(18px,4.5vw,34px)" }
                   : {}
               }
             >
-              <span>NT$</span> {g.outstanding.toLocaleString("en-US")}
+              <span>NT$</span> {amountShown.toLocaleString("en-US")}
             </div>
             <div className="flex items-center gap-2 font-semibold text-sm">
               <span className="dot" />
-              {g.outstanding
-                ? "距離結清還有 " + g.transfers.length + " 筆"
-                : "全部結清，債見！"}
+              {g.personal
+                ? "收入 " + money(earned) + " · 支出 " + money(spent)
+                : g.outstanding
+                  ? "距離結清還有 " + g.transfers.length + " 筆"
+                  : "全部結清，債見！"}
             </div>
           </div>
           <button className="btn coral" onClick={() => open("新增帳目")}>
@@ -382,11 +484,22 @@ function App() {
         </div>
         <div className="cols">
           <div className="space-y-5 min-w-0">
-            {page === "群組" ? (
+            {g.personal && page === "收支" ? (
+              stats
+            ) : g.personal && page === "我的" ? (
+              <section>
+                <h2>我的帳本</h2>
+                <p>個人帳本僅限自己使用。與朋友分帳時，請建立或加入群組。</p>
+                <button className="btn mint" onClick={() => show("我的群組")}>
+                  管理群組
+                </button>
+              </section>
+            ) : page === "群組" ? (
               <section>
                 <h2>
                   <ReceiptText />
-                  群組帳目<small>{g.expenses.length} 筆</small>
+                  {g.personal ? "個人收支" : "群組帳目"}
+                  <small>{entries.length} 筆</small>
                   <button
                     className="sub ml-auto"
                     onClick={() => show("修改紀錄")}
@@ -395,8 +508,8 @@ function App() {
                     修改紀錄
                   </button>
                 </h2>
-                {!g.expenses.length && <p>還沒有帳目，來記第一筆吧！</p>}
-                {g.expenses.map((e) => (
+                {!entries.length && <p>還沒有帳目，來記第一筆吧！</p>}
+                {entries.map((e) => (
                   <button
                     key={e.id}
                     className="row w-full text-left"
@@ -408,12 +521,25 @@ function App() {
                     <div>
                       <strong>{e.name}</strong>
                       <small>
-                        {names[e.payer]} 付款 ·{" "}
-                        {e.shares.filter((s) => s.weight).length} 人分攤
+                        {g.personal
+                          ? (e.income ? "收入" : "支出") +
+                            " · " +
+                            cats.find((c) => c.id === e.categoryId)?.name
+                          : names[e.payer] +
+                            " 付款 · " +
+                            e.shares.filter((s) => s.weight).length +
+                            " 人分攤"}
                       </small>
                     </div>
                     <div className="ml-auto text-right">
-                      <b>{money(e.total)}</b>
+                      <b
+                        className={
+                          g.personal ? (e.income ? "green" : "red") : ""
+                        }
+                      >
+                        {g.personal ? (e.income ? "+" : "−") : ""}
+                        {money(e.total)}
+                      </b>
                       <small>{date(e.created)}</small>
                     </div>
                     <ChevronRight />
@@ -421,9 +547,7 @@ function App() {
                 ))}
                 <div className="row">
                   支出合計
-                  <b className="ml-auto">
-                    NT{money(g.expenses.reduce((s, e) => s + e.total, 0))}
-                  </b>
+                  <b className="ml-auto">NT{money(spent)}</b>
                 </div>
               </section>
             ) : settle ? (
@@ -458,6 +582,7 @@ function App() {
                     <Copy />
                     複製結算文字
                   </button>
+                  <Line value={[summary, ...lines].join("\n")} />
                   <button className="btn" onClick={() => card(summary, lines)}>
                     <Download />
                     下載結算圖卡
@@ -517,12 +642,24 @@ function App() {
             )}
           </div>
           <aside>
-            {balances}
-            {g.demo && (
-              <small className="mt-4 text-center">
-                公開示範群組 ·{" "}
-                <button onClick={() => show("建立群組")}>建立私人群組 ↗</button>
-              </small>
+            {g.personal ? (
+              page === "收支" ? (
+                <button className="btn mint w-full" onClick={() => go("群組")}>
+                  返回個人帳本
+                </button>
+              ) : (
+                stats
+              )
+            ) : (
+              balances
+            )}
+            {!g.personal && (
+              <button
+                className="btn w-full mt-4"
+                onClick={() => run(async () => switchTo(await personal()))}
+              >
+                個人帳本
+              </button>
             )}
           </aside>
         </div>
@@ -543,53 +680,77 @@ function App() {
             </h2>
             {modal === "我的群組" && (
               <>
-                {groups.map((x) => (
+                {!saved().some((x) => x.personal) && (
+                  <button
+                    className="row w-full"
+                    onClick={() => run(async () => switchTo(await personal()))}
+                  >
+                    個人帳本
+                  </button>
+                )}
+                {saved().map((x) => (
                   <button
                     className="row w-full"
                     key={x.id}
                     onClick={() => switchTo(x)}
                   >
                     {x.name}
-                    {!x.secret && <small>公開示範</small>}
+
                     {x.id === g.id && <Check />}
                   </button>
                 ))}
-                <div className="flex gap-2 mt-5">
+                <div className="flex flex-wrap gap-2 mt-5">
                   <button className="btn mint" onClick={() => show("建立群組")}>
                     建立群組
                   </button>
                   <button className="btn" onClick={() => show("加入群組")}>
                     加入群組
                   </button>
+                  {!g.personal && g.ownerId === g.me && (
+                    <button
+                      className="btn red"
+                      onClick={() => show("刪除群組")}
+                    >
+                      刪除群組
+                    </button>
+                  )}
                 </div>
               </>
             )}
-            {modal === "邀請成員" &&
-              (g.demo ? (
-                <>
-                  <p>
-                    此群組供所有訪客共用示範。請建立私人群組，再用連結與邀請碼邀請朋友。
-                  </p>
-                  <button className="btn mint" onClick={() => show("建立群組")}>
-                    建立群組
-                  </button>
-                </>
-              ) : (
-                <>
-                  <p>{inviteLink}</p>
-                  <p>
-                    邀請碼　<b>{g.code}</b>
-                  </p>
-                  <button
-                    className="btn mint"
-                    onClick={() =>
-                      copy(g.name + " " + inviteLink + " 邀請碼 " + g.code)
-                    }
-                  >
-                    複製邀請資訊
-                  </button>
-                </>
-              ))}
+            {modal === "刪除群組" && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (e.target.confirmName.value !== g.name)
+                    return toast("群組名稱不符");
+                  run(async () => {
+                    await request("", { revision: g.revision }, "DELETE");
+                    forget(g.id);
+                  });
+                }}
+              >
+                <p>
+                  所有成員的帳目、還款和歷史紀錄都會永久刪除，無法復原。未結清{" "}
+                  {money(g.outstanding)}。
+                </p>
+                <label>
+                  輸入「{g.name}」確認
+                  <input name="confirmName" required />
+                </label>
+                <button className="btn red">確認永久刪除</button>
+              </form>
+            )}
+            {modal === "邀請成員" && (
+              <>
+                <p>{inviteLink}</p>
+                <p>
+                  邀請碼　<b>{g.code}</b>
+                </p>
+                <button className="btn mint" onClick={() => copy(inviteLink)}>
+                  複製邀請連結
+                </button>
+              </>
+            )}
             {["建立群組", "加入群組"].includes(modal) && (
               <form
                 onSubmit={(e) => {
@@ -603,10 +764,7 @@ function App() {
                       if (old) return switchTo(old);
                     }
                     const x = await api("groups", data);
-                    localStorage.groups = JSON.stringify([
-                      ...groups.slice(2),
-                      x,
-                    ]);
+                    localStorage.groups = JSON.stringify([...saved(), x]);
                     switchTo(x);
                   });
                 }}
@@ -625,11 +783,17 @@ function App() {
                         type="url"
                         required
                         defaultValue={invite ? location.href : ""}
+                        onChange={(e) => setCode(codeFrom(e.target.value))}
                       />
                     </label>
                     <label>
                       邀請碼
-                      <input name="code" required />
+                      <input
+                        name="code"
+                        value={inviteCode}
+                        onChange={(e) => setCode(e.target.value)}
+                        required
+                      />
                     </label>
                   </>
                 )}
@@ -660,20 +824,26 @@ function App() {
               <>
                 <p>
                   {icons[item.categoryId]} {item.name} × {item.quantity} ·{" "}
-                  {names[item.payer]} 付 {money(item.total)}
+                  {g.personal
+                    ? item.income
+                      ? "收入"
+                      : "支出"
+                    : names[item.payer] + " 付"}{" "}
+                  {money(item.total)}
                 </p>
-                <small>{item.mode}分攤</small>
-                {item.shares.map((s) => (
-                  <div className="row" key={s.memberId}>
-                    {names[s.memberId]}{" "}
-                    {!s.weight
-                      ? "（尾數）"
-                      : item.mode === "份數"
-                        ? s.weight + " 份"
-                        : ""}
-                    <b className="ml-auto">{money(s.amount)}</b>
-                  </div>
-                ))}
+                {!g.personal && <small>{item.mode}分攤</small>}
+                {!g.personal &&
+                  item.shares.map((s) => (
+                    <div className="row" key={s.memberId}>
+                      {names[s.memberId]}{" "}
+                      {!s.weight
+                        ? "（尾數）"
+                        : item.mode === "份數"
+                          ? s.weight + " 份"
+                          : ""}
+                      <b className="ml-auto">{money(s.amount)}</b>
+                    </div>
+                  ))}
                 <div className="flex gap-3 mt-4">
                   <button className="btn mint" onClick={() => show("編輯帳目")}>
                     編輯
@@ -789,6 +959,7 @@ function App() {
                     >
                       複製文字
                     </button>
+                    <Line value={[g.name, text, line(item)].join("\n")} />
                     <button
                       className="btn"
                       type="button"

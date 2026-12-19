@@ -44,7 +44,10 @@ app.post(
         check(typeof id === "string" && typeof code === "string");
         group = await tx.group.findUnique({ where: { id } });
         check(
-          group && !group.demo && group.code === code.trim().toUpperCase(),
+          group &&
+            !group.demo &&
+            !group.personal &&
+            [group.code, group.legacyCode].includes(code.trim().toUpperCase()),
           "連結或邀請碼錯誤",
         );
         await tx.group.update({
@@ -59,13 +62,24 @@ app.post(
         group = await tx.group.create({
           data: {
             name: label(name),
-            code: randomBytes(5).toString("hex").toUpperCase(),
+            personal: req.body.personal === true,
+            code: randomBytes(3).toString("hex").toUpperCase(),
           },
         });
-      await tx.member.create({
+      const member = await tx.member.create({
         data: { name: label(nick), secret, groupId: group.id },
       });
-      return { id: group.id, name: group.name, secret };
+      if (!id)
+        await tx.group.update({
+          where: { id: group.id },
+          data: { ownerId: member.id },
+        });
+      return {
+        id: group.id,
+        name: group.name,
+        secret,
+        personal: group.personal,
+      };
     });
     res.json(member);
   },
@@ -84,19 +98,45 @@ app.use("/api/g/:id", async (req, res, next) => {
     auth = req.get("Authorization")?.slice(7);
   const me = auth
     ? await db.member.findFirst({ where: { groupId: id, secret: auth } })
-    : await db.member.findFirst({
-        where: { groupId: id, group: { demo: true } },
-        orderBy: { id: "asc" },
-      });
+    : null;
+  if (!me && auth && !(await db.group.findUnique({ where: { id } })))
+    return res.status(410).json({ error: "群組已刪除" });
   if (!me) return res.status(403).json({ error: "請使用邀請連結加入" });
   req.me = me;
   next();
+});
+app.delete("/api/g/:id", async (req, res) => {
+  const id = req.params.id,
+    groupId = id;
+  check(Number.isInteger(req.body.revision));
+  await db.$transaction(async (tx) => {
+    const result = await tx.group.updateMany({
+      where: {
+        id,
+        ownerId: req.me.id,
+        personal: false,
+        demo: false,
+        revision: req.body.revision,
+      },
+      data: { revision: { increment: 1 } },
+    });
+    check(result.count, "僅建立者能刪除，請確認帳本為最新版本");
+    await tx.change.deleteMany({ where: { groupId } });
+    await tx.repayment.deleteMany({ where: { groupId } });
+    await tx.expense.deleteMany({ where: { groupId } });
+    await tx.badge.deleteMany({ where: { member: { groupId } } });
+    await tx.member.deleteMany({ where: { groupId } });
+    await tx.group.delete({ where: { id } });
+  });
+  res.json({ message: "群組已刪除" });
 });
 app.get("/api/g/:id", async (req, res) => {
   const g = await db.$transaction(
     (tx) => tx.group.findUnique({ where: { id: req.params.id }, include }),
     { isolationLevel: "RepeatableRead" },
   );
+  if (!g) return res.status(410).json({ error: "群組已刪除" });
+  delete g.legacyCode;
   const count = g.members.map(
     (m) => g.expenses.filter((e) => e.payer === m.id).length,
   );
@@ -109,7 +149,9 @@ app.get("/api/g/:id", async (req, res) => {
 app.post(
   "/api/g/:id/ai",
   rateLimit({ windowMs: 60000, limit: 12 }),
-  multer({ limits: { fileSize: 6 * 1024 * 1024, files: 1 } }).single("receipt"),
+  multer({ limits: { fileSize: 20 * 1024 * 1024, files: 1 } }).single(
+    "receipt",
+  ),
   async (req, res) => {
     check(
       req.file
@@ -202,6 +244,7 @@ async function write(req, res) {
         check(false, e.message);
       }
       const data = {
+        income: g.personal && b.income === true,
         payer,
         quantity,
         total,
@@ -239,17 +282,15 @@ app.delete("/api/g/:id/expenses/:eid", write);
 app.use(express.static("client/dist"));
 app.use((err, req, res, next) => {
   if (!err.status) console.error(err.code || err.name);
-  res
-    .status(err.status || 400)
-    .json({
-      error:
-        err.code === "P2002"
-          ? "名稱重複，請換一個"
-          : err.code === "LIMIT_FILE_SIZE"
-            ? "圖片上限 6 MB"
-            : err.status === 400
-              ? err.message
-              : "操作失敗，請稍後再試",
-    });
+  res.status(err.status || 400).json({
+    error:
+      err.code === "P2002"
+        ? "名稱重複，請換一個"
+        : err.code === "LIMIT_FILE_SIZE"
+          ? "圖片上限 20 MB"
+          : err.status === 400
+            ? err.message
+            : "操作失敗，請稍後再試",
+  });
 });
 app.listen(process.env.PORT || 3000, "0.0.0.0");
