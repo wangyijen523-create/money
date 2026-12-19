@@ -40,7 +40,8 @@ React 18、Vite、Tailwind CSS、Lucide React、Express、Multer、Prisma 6 與 
             ├── migration_lock.toml
             ├── 001_init/migration.sql
             ├── 002_personal/migration.sql
-            └── 003_receipts/migration.sql
+            ├── 003_receipts/migration.sql
+            └── 004_leave/migration.sql
 ```
 
 ## 本機啟動
@@ -98,9 +99,13 @@ git push -u origin main
 
 ## 升級與刪除群組
 
-部署時套用 002_personal 與 003_receipts。既有群組以最早的成員 CUID 判定建立者，舊邀請碼仍可搭配原群組連結使用。舊示範帳本停止公開存取，資料庫中的歷史資料不會清除。新版 seed 只建立類別。
+部署時套用 002_personal、003_receipts 與 004_leave。既有群組以最早的成員 CUID 判定建立者，舊邀請碼仍可搭配原群組連結使用。舊示範帳本停止公開存取，資料庫中的歷史資料不會清除。新版 seed 只建立類別。
 
 建立者可在群組首頁點「刪除群組」，也能從個人帳本的「群組管理」點群組名稱旁的「刪除群組」，再輸入完整名稱確認。請使用建立群組時的同一個瀏覽器。所有成員的群組資料、帳目、徽章及還款將在同一筆交易中永久刪除。私人群組的刪除不影響個人帳本。
+
+## 加入者退出群組
+
+群組首頁或群組管理清單點「退出群組」，核對餘額後選「確認退出」。退出立即取消存取權，保留歷史帳目與欠款。剩餘成員可記錄還款。已退出者不再列入新帳目，未結清前仍佔一個結算名額。重新加入可用原暱稱，但會取得新身分，舊款項仍記在原身分下。
 
 ## 資料與權限
 

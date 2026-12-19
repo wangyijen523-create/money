@@ -88,7 +88,40 @@ assert.ok((await call("catalog")).every((c) => !c.items));
 assert.equal(code.length, 6);
 await call("g/demo1", null, null, 403);
 await call(path, { revision: k.revision }, b.secret, 400, "DELETE");
-await call(path, { revision: k.revision }, a.secret, 200, "DELETE");
+await call(path + "/leave", { revision: k.revision }, a.secret, 400);
+await call(path + "/leave", { revision: 0 }, b.secret, 400);
+const expense = {
+  payer: me,
+  total: 100,
+  quantity: 1,
+  name: "晚餐",
+  mode: "平均",
+  categoryId: "food",
+  weights: { [me]: 1, [g.me]: 1 },
+};
+await call(path + "/expenses", { ...expense, revision: k.revision }, a.secret);
+const pending = await call(path, null, b.secret);
+await call(path + "/leave", { revision: pending.revision }, b.secret);
+await call(path, null, b.secret, 410);
+const remaining = await call(path, null, a.secret);
+assert.equal(remaining.net[g.me], -50);
+assert.ok(remaining.members.find((m) => m.id === g.me).leftAt);
+await call(
+  path + "/expenses",
+  { ...expense, revision: remaining.revision },
+  a.secret,
+  400,
+);
+await call(
+  path + "/payments",
+  { ...remaining.transfers[0], revision: remaining.revision },
+  a.secret,
+);
+const rejoined = await call("groups", { id: a.id, code, nick: "乙" });
+const fresh = await call(path, null, rejoined.secret);
+assert.notEqual(fresh.me, g.me);
+assert.equal(fresh.outstanding, 0);
+await call(path, { revision: fresh.revision }, a.secret, 200, "DELETE");
 await call(path, null, b.secret, 410);
 const personal = await call("groups", {
   personal: true,

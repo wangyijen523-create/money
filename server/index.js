@@ -55,7 +55,7 @@ app.post(
           data: { revision: { increment: 1 } },
         });
         check(
-          (await tx.member.count({ where: { groupId: id } })) < 16,
+          occupied(await tx.group.findUnique({ where: { id }, include })) < 16,
           "群組已滿",
         );
       } else
@@ -86,7 +86,7 @@ app.post(
 );
 const include = {
   members: {
-    select: { id: true, name: true, badges: true },
+    select: { id: true, name: true, badges: true, leftAt: true },
     orderBy: { id: "asc" },
   },
   expenses: {
@@ -96,12 +96,18 @@ const include = {
   payments: { orderBy: { created: "desc" } },
   history: { orderBy: { created: "desc" } },
 };
+// Unsettled former members still participate in the exact settlement calculation.
+function occupied(g) {
+  const { net } = settle(g);
+  return g.members.filter((m) => !m.leftAt || net[m.id] !== 0).length;
+}
 app.use("/api/g/:id", async (req, res, next) => {
   const id = req.params.id,
     auth = req.get("Authorization")?.slice(7);
   const me = auth
     ? await db.member.findFirst({ where: { groupId: id, secret: auth } })
     : null;
+  if (me?.leftAt) return res.status(410).json({ error: "你已退出群組" });
   if (!me && auth && !(await db.group.findUnique({ where: { id } })))
     return res.status(410).json({ error: "群組已刪除" });
   if (!me) return res.status(403).json({ error: "請使用邀請連結加入" });
@@ -118,6 +124,29 @@ app.get("/api/g/:id/management", async (req, res) => {
     owner: !g.personal && g.ownerId === req.me.id,
     revision: g.revision,
   });
+});
+app.post("/api/g/:id/leave", async (req, res) => {
+  const id = req.params.id;
+  check(Number.isInteger(req.body.revision));
+  await db.$transaction(async (tx) => {
+    const changed = await tx.group.updateMany({
+      where: {
+        id,
+        revision: req.body.revision,
+        personal: false,
+        demo: false,
+        ownerId: { not: req.me.id },
+      },
+      data: { revision: { increment: 1 } },
+    });
+    check(changed.count, "僅加入者能退出，請確認帳本為最新版本");
+    const result = await tx.member.updateMany({
+      where: { id: req.me.id, groupId: id, leftAt: null },
+      data: { leftAt: new Date() },
+    });
+    check(result.count, "你已退出群組");
+  });
+  res.json({ message: "已退出群組" });
 });
 app.delete("/api/g/:id", async (req, res) => {
   const id = req.params.id,
@@ -283,7 +312,14 @@ async function write(req, res) {
       try {
         create = split(
           b,
-          g.members.map((m) => m.id),
+          g.members
+            .filter(
+              (m) =>
+                !m.leftAt ||
+                before?.payer === m.id ||
+                before?.shares.some((s) => s.memberId === m.id),
+            )
+            .map((m) => m.id),
         );
       } catch (e) {
         check(false, e.message);
@@ -308,6 +344,11 @@ async function write(req, res) {
             data: { ...data, shares: { create } },
             include: { shares: true },
           });
+    }
+    if (before && g.members.some((m) => m.leftAt)) {
+      g.expenses = g.expenses.filter((e) => e.id !== eid);
+      if (after) g.expenses.push(after);
+      check(occupied(g) <= 16, "異動將超出結算人數上限");
     }
     if (after && req.file) {
       const image = req.file.buffer;

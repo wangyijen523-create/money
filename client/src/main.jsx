@@ -190,6 +190,13 @@ function App() {
       live = false;
     };
   }, [modal, g?.id]);
+  function leave(x) {
+    run(async () => {
+      const info = await api("g/" + x.id, undefined, "GET", x.secret);
+      setTarget({ ...x, revision: info.revision, balance: info.net[info.me] });
+      show("退出群組");
+    });
+  }
   function confirmRemoval(x, info) {
     setTarget({ ...info, id: x.id, name: x.name, secret: x.secret });
     show("刪除群組");
@@ -223,7 +230,7 @@ function App() {
     try {
       await fn();
     } catch (e) {
-      if (e.status === 410 && group) return forget(group.id);
+      if (e.status === 410 && e.groupId) return forget(e.groupId);
       toast(e.message);
     } finally {
       lock(false);
@@ -296,7 +303,10 @@ function App() {
     localStorage.current = x.id;
     location.href = "/";
   }
-  const names = Object.fromEntries(g.members.map((m) => [m.id, m.name]));
+  const active = g.members.filter((m) => !m.leftAt);
+  const names = Object.fromEntries(
+    g.members.map((m) => [m.id, m.name + (m.leftAt ? "（已退出）" : "")]),
+  );
   const line = (t) =>
     names[t.from] + " → " + names[t.to] + " " + money(t.amount);
   const lines = g.outstanding ? g.transfers.map(line) : ["全部結清，債見！"];
@@ -406,28 +416,30 @@ function App() {
     <section>
       <h2>
         <Wallet />
-        成員淨額<small className="ml-auto">{g.members.length} 人</small>
+        成員淨額<small className="ml-auto">{active.length} 人</small>
       </h2>
-      {g.members.map((m, i) => (
-        <div key={m.id} className="row">
-          {avatar(m, i)}
-          <strong>
-            {m.name}
-            {m.id === g.me && <small>（我）</small>}
-          </strong>
-          <div
-            className={
-              "ml-auto text-right " + (g.net[m.id] < 0 ? "red" : "green")
-            }
-          >
-            <b>
-              {g.net[m.id] > 0 ? "+" : g.net[m.id] < 0 ? "−" : ""}
-              {money(g.net[m.id])}
-            </b>
-            <small>{balance(m)}</small>
+      {g.members
+        .filter((m) => !m.leftAt || g.net[m.id])
+        .map((m, i) => (
+          <div key={m.id} className="row">
+            {avatar(m, i)}
+            <strong>
+              {names[m.id]}
+              {m.id === g.me && <small>（我）</small>}
+            </strong>
+            <div
+              className={
+                "ml-auto text-right " + (g.net[m.id] < 0 ? "red" : "green")
+              }
+            >
+              <b>
+                {g.net[m.id] > 0 ? "+" : g.net[m.id] < 0 ? "−" : ""}
+                {money(g.net[m.id])}
+              </b>
+              <small>{balance(m)}</small>
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
       {!settle && (
         <button className="btn mint mt-4 w-full" onClick={() => go("結算")}>
           查看結算 <ArrowRight />
@@ -474,9 +486,7 @@ function App() {
             {g.name}
             <ChevronDown />
           </button>
-          <div className="stack ml-auto">
-            {g.members.slice(0, 5).map(avatar)}
-          </div>
+          <div className="stack ml-auto">{active.slice(0, 5).map(avatar)}</div>
           {g.personal ? (
             <button className="btn" onClick={() => show("我的群組")}>
               <Users />
@@ -503,7 +513,9 @@ function App() {
                 刪除群組
               </button>
             ) : (
-              <small>只有建立者可刪除群組</small>
+              <button className="btn red" onClick={() => leave(group)}>
+                退出群組
+              </button>
             )}
           </div>
         )}
@@ -762,7 +774,7 @@ function App() {
                       </button>
                       {info?.deleted ? (
                         <button className="chip" onClick={() => forget(x.id)}>
-                          已刪除 · 移除紀錄
+                          已失效 · 移除紀錄
                         </button>
                       ) : owns ? (
                         <button
@@ -772,7 +784,9 @@ function App() {
                           刪除群組
                         </button>
                       ) : !x.personal && info ? (
-                        <small>成員</small>
+                        <button className="btn red" onClick={() => leave(x)}>
+                          退出群組
+                        </button>
                       ) : null}
                     </div>
                   );
@@ -790,6 +804,46 @@ function App() {
                     }}
                   >
                     加入群組
+                  </button>
+                </div>
+              </>
+            )}
+            {modal === "退出群組" && (
+              <>
+                <p>
+                  確定退出「{target.name}
+                  」嗎？退出後將無法查看群組。其他成員仍可查看過往帳目及還款紀錄。
+                </p>
+                {target.balance !== 0 && (
+                  <p className="note">
+                    你還有{target.balance > 0 ? "應收" : "應付"}{" "}
+                    {money(target.balance)}
+                    。退出不會取消欠款，建議先結清。重新加入會建立新身分。
+                  </p>
+                )}
+                <div className="flex gap-3">
+                  <button className="btn" onClick={() => show("")}>
+                    取消
+                  </button>
+                  <button
+                    className="btn red"
+                    onClick={() =>
+                      run(async () => {
+                        await api(
+                          "g/" + target.id + "/leave",
+                          { revision: target.revision },
+                          "POST",
+                          target.secret,
+                        );
+                        localStorage.groups = JSON.stringify(
+                          saved().filter((x) => x.id !== target.id),
+                        );
+                        localStorage.current = target.id === g.id ? "" : g.id;
+                        location.replace("/");
+                      })
+                    }
+                  >
+                    確認退出
                   </button>
                 </div>
               </>
@@ -908,7 +962,18 @@ function App() {
             )}
             {["新增帳目", "編輯帳目"].includes(modal) && (
               <Entry
-                {...{ g, cats, request, run }}
+                {...{ cats, request, run }}
+                g={{
+                  ...g,
+                  members: g.members
+                    .filter(
+                      (m) =>
+                        !m.leftAt ||
+                        item?.payer === m.id ||
+                        item?.shares.some((s) => s.memberId === m.id),
+                    )
+                    .map((m) => ({ ...m, name: names[m.id] })),
+                }}
                 edit={item}
                 save={(d) =>
                   save(

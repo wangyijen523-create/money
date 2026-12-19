@@ -19,6 +19,7 @@ export async function api(path, body, method, secret) {
   if (!r.ok)
     throw Object.assign(Error(data.error || "請稍後再試"), {
       status: r.status,
+      groupId: path.startsWith("g/") ? path.split("/")[1] : undefined,
     });
   return data;
 }

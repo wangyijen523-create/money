@@ -23,6 +23,7 @@ model Group {
 }
 
 model Member {
+  leftAt DateTime?
   id       String         @id @default(cuid())
   name     String
   secret   String         @unique
@@ -34,7 +35,6 @@ model Member {
   received Repayment[]    @relation("received")
   badges   Badge[]
 
-  @@unique([groupId, name])
 }
 
 model Category {
