@@ -84,6 +84,14 @@ await call(
 );
 const k = await call(path, null, b.secret);
 assert.equal(k.outstanding, 0);
+assert.deepEqual((await call(path + "/badges", null, a.secret)).titles, [
+  "墊錢天使",
+]);
+assert.deepEqual(
+  (await call(path + "/badges", null, b.secret)).titles.sort(),
+  ["結清王", "秒還達人"].sort(),
+);
+await call(path + "/badges", null, "invalid", 403);
 assert.equal(k.members.find((m) => m.id === g.me).badges.length, 2);
 const form = new FormData();
 form.append(
@@ -126,6 +134,7 @@ await call(path + "/expenses", { ...expense, revision: k.revision }, a.secret);
 const pending = await call(path, null, b.secret);
 await call(path + "/leave", { revision: pending.revision }, b.secret);
 await call(path, null, b.secret, 410);
+await call(path + "/badges", null, b.secret, 410);
 const remaining = await call(path, null, a.secret);
 assert.equal(remaining.net[g.me], -50);
 assert.deepEqual(await mine(b), []);
@@ -184,6 +193,7 @@ await call(path, { revision: updated.revision + 2 }, a.secret, 200, "DELETE");
 assert.deepEqual(await mine(a), []);
 
 await call(path, null, b.secret, 410);
+await call(path + "/badges", null, b.secret, 410);
 const personal = await call("groups", {
   personal: true,
   name: "個人帳本",

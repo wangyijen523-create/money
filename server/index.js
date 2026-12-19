@@ -1,3 +1,4 @@
+import { tones } from "../client/src/nudges.js";
 import "dotenv/config";
 import express from "express";
 import multer from "multer";
@@ -173,6 +174,37 @@ app.post("/api/g/:id/personal-shares", async (req, res) => {
     })),
   );
 });
+app.get("/api/g/:id/badges", async (req, res) => {
+  const groupId = req.params.id;
+  const [member, counts] = await db.$transaction(
+    [
+      db.member.findFirst({
+        where: {
+          id: req.me.id,
+          leftAt: null,
+          group: { personal: false, demo: false },
+        },
+        select: {
+          name: true,
+          group: { select: { name: true } },
+          badges: { select: { title: true } },
+        },
+      }),
+      db.expense.groupBy({
+        by: ["payer"],
+        where: { groupId },
+        _count: { _all: true },
+      }),
+    ],
+    { isolationLevel: "RepeatableRead" },
+  );
+  if (!member) return res.status(410).json({ error: "群組無法使用" });
+  const titles = member.badges.map((b) => b.title);
+  const max = Math.max(0, ...counts.map((row) => row._count._all));
+  if (counts.some((row) => row.payer === req.me.id && row._count._all === max))
+    titles.push("墊錢天使");
+  res.json({ name: member.group.name, nick: member.name, titles });
+});
 app.get("/api/g/:id/management", async (req, res) => {
   const g = await db.group.findUnique({
     where: { id: req.params.id },
@@ -316,7 +348,7 @@ app.post(
     check(
       req.file
         ? ["image/png", "image/jpeg", "image/webp"].includes(req.file.mimetype)
-        : ["幽默", "正經", "可愛"].includes(req.body.tone),
+        : tones.includes(req.body.tone),
       "請選 JPG、PNG 或 WebP",
     );
     res.json(await generate(req.file, req.body.tone));

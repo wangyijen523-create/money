@@ -1,3 +1,6 @@
+import { OtherGroup, BadgeCard, Rules, Collection } from "./Badges";
+import { tones, chooseNudge } from "./nudges";
+import { Award, RefreshCw } from "lucide-react";
 import { loadLedger } from "./ledger";
 import { Amount, Flow, Empty, Pop } from "./Pop";
 import { Breakdown, Daily } from "./Budget";
@@ -316,6 +319,21 @@ function App() {
       toast(r.message);
     });
   }
+  async function nextNudge() {
+    const key = "nudgeHistory:" + tone;
+    const recent = JSON.parse(localStorage.getItem(key) || "[]");
+    let suggestion = "";
+    if (g.receiptAI) {
+      try {
+        suggestion = (await request("ai", { tone })).text || "";
+      } catch (e) {
+        if ([403, 410].includes(e.status)) throw e;
+      }
+    }
+    const next = chooseNudge(tone, recent, suggestion);
+    localStorage.setItem(key, JSON.stringify([...recent, next].slice(-5)));
+    write(next);
+  }
   function open(title, x) {
     say("");
     pick(x);
@@ -519,6 +537,15 @@ function App() {
                 </span>
                 {x.id === g.id && <Check />}
               </button>
+              {full && !info?.deleted && (
+                <button
+                  className="chip badgeLink"
+                  onClick={() => open("我的徽章", x)}
+                >
+                  <Award />
+                  我的徽章
+                </button>
+              )}
               {info?.deleted ? (
                 <button className="chip" onClick={() => forget(x.id)}>
                   已失效 · 移除紀錄
@@ -713,6 +740,13 @@ function App() {
                       <ArrowRightLeft />
                       結算與還款
                     </button>
+                    <button
+                      className="btn badgeLink"
+                      onClick={() => open("我的徽章", group)}
+                    >
+                      <Award />
+                      我的徽章
+                    </button>
                   </div>
                 )}
                 <div className={"overview " + (g.personal ? "" : "team")}>
@@ -762,25 +796,13 @@ function App() {
                       go("明細");
                     }}
                   />
-                ) : g.personal && page === "我的" ? (
-                  <section>
-                    <h2>
-                      <UserRound />
-                      我的帳本
-                    </h2>
-                    <p>
-                      「個人」記下每筆收入與支出。「收支」查看每天和整月的花費。
-                    </p>
-                    <p>
-                      群組分攤會自動計入你的支出，不用再記一次。要看信用徽章，請先選一個群組，再點「我的」。
-                    </p>
-                    <button
-                      className="btn mint"
-                      onClick={() => show("我的群組")}
-                    >
-                      管理群組
-                    </button>
-                  </section>
+                ) : page === "我的" ? (
+                  <Collection
+                    books={saved()}
+                    current={g}
+                    me={me}
+                    manage={() => show("我的群組")}
+                  />
                 ) : page === "明細" ? (
                   <section>
                     <h2>
@@ -964,47 +986,7 @@ function App() {
                       </button>
                     </div>
                   </section>
-                ) : (
-                  <section>
-                    <h2>
-                      <UserRound />
-                      {g.name} · 我的信用徽章
-                    </h2>
-                    <p>
-                      {me.name} · {balance(me)} {money(g.net[g.me])}
-                    </p>
-                    {["秒還達人", "墊錢天使", "結清王"].map((t, i) => (
-                      <div className="row" key={t}>
-                        <span className="text-3xl">
-                          {["⚡", "😇", "👑"][i]}
-                        </span>
-                        <div>
-                          {t}
-                          <small>
-                            {
-                              [
-                                "24 小時內還清",
-                                "本組墊付次數最多",
-                                "付出最後一筆，讓全組結清",
-                              ][i]
-                            }
-                          </small>
-                        </div>
-                        <span className="ml-auto">
-                          {me.badges.some((b) => b.title === t)
-                            ? "已獲得"
-                            : "待解鎖"}
-                        </span>
-                      </div>
-                    ))}
-                    <button
-                      className="btn mt-3"
-                      onClick={() => show("我的群組")}
-                    >
-                      管理群組
-                    </button>
-                  </section>
-                )}
+                ) : null}
                 {settle && (
                   <section>
                     <h2>
@@ -1061,6 +1043,25 @@ function App() {
                 <X />
               </button>
             </h2>
+            {modal === "我的徽章" && item.id !== g.id && (
+              <>
+                <OtherGroup book={item} standalone />
+                <Rules />
+              </>
+            )}
+            {modal === "我的徽章" && item.id === g.id && (
+              <>
+                <BadgeCard
+                  name={g.name}
+                  nick={me.name}
+                  titles={me.badges.map((b) => b.title)}
+                />
+                <p>
+                  {balance(me)} {money(g.net[g.me])}
+                </p>
+                <Rules />
+              </>
+            )}
             {modal === "我的群組" && groupList(false)}
             {modal === "退出群組" && (
               <>
@@ -1386,23 +1387,34 @@ function App() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  run(async () => write((await request("ai", { tone })).text));
+                  run(nextNudge);
                 }}
               >
                 <select
+                  aria-label="催款語氣"
+                  disabled={busy}
                   value={tone}
                   onChange={(e) => {
                     style(e.target.value);
                     write("");
                   }}
                 >
-                  {["可愛", "幽默", "正經"].map((t) => (
+                  {tones.map((t) => (
                     <option key={t}>{t}</option>
                   ))}
                 </select>
                 <button className="btn mint">
-                  <Send />
-                  生成提醒
+                  {text ? (
+                    <>
+                      <RefreshCw />
+                      換一句
+                    </>
+                  ) : (
+                    <>
+                      <Send />
+                      生成提醒
+                    </>
+                  )}
                 </button>
                 {text && (
                   <>

@@ -1,11 +1,5 @@
+import { chooseNudge } from "../client/src/nudges.js";
 export async function generate(file, tone) {
-  const fallback = {
-    text: {
-      可愛: "你的珍奶還在等你付錢 🧋",
-      幽默: "我的錢包說，它想家了！",
-      正經: "方便時請完成轉帳，謝謝你。",
-    }[tone],
-  };
   const key = process.env.AI_API_KEY;
   if (key)
     try {
@@ -69,5 +63,5 @@ export async function generate(file, tone) {
         ? "無法辨識這張收據，請手動填寫。"
         : "尚未啟用 AI 辨識，請手動填寫。",
     };
-  return fallback;
+  return { text: chooseNudge(tone) };
 }

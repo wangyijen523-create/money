@@ -1317,3 +1317,118 @@ html {
 .directory .row button:first-child:hover {
   text-decoration: underline;
 }
+.switcher .badgeLink {
+  background: var(--lilac);
+  color: #111;
+}
+.badgeCard {
+  padding: 16px;
+  border: 2px solid var(--edge);
+  border-radius: 18px;
+  margin-bottom: 15px;
+  background: var(--bg);
+}
+.badgeCard h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 19px;
+  font-weight: 900;
+}
+.badgeCard h3 small {
+  flex: none;
+  border: 1.5px solid #111;
+  border-radius: 20px;
+  padding: 3px 9px;
+  background: var(--sun);
+  color: #111;
+}
+.badgeGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+}
+.badgeGrid > div {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  text-align: center;
+  color: var(--muted);
+}
+.badgeGrid span {
+  width: 50px;
+  height: 50px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 2px dashed var(--muted);
+}
+.badgeGrid .won {
+  color: var(--ink);
+}
+.won span {
+  border: 2px solid #111;
+  background: var(--sun);
+  color: #111;
+  box-shadow: 2px 2px #111;
+  transform: rotate(-9deg);
+}
+.won:nth-child(2) span {
+  background: var(--pink);
+}
+.won:nth-child(3) span {
+  background: var(--grass);
+}
+.badgeGrid span svg {
+  width: 27px;
+  height: 27px;
+}
+.badgeGrid small {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.badgeGrid small svg {
+  width: 14px;
+  height: 14px;
+}
+.won small {
+  color: var(--in);
+}
+.badgeRules {
+  display: grid;
+  gap: 5px;
+  margin: 15px 0;
+}
+@media (max-width: 560px) {
+  .badgeCard {
+    padding: 11px;
+  }
+  .badgeGrid strong {
+    font-size: 14px;
+  }
+  .switcher .btn {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .switcher .btn svg {
+    width: 16px;
+  }
+}
+@media (max-width: 395px) {
+  .switcher .btn svg {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .directory .row:has(.badgeLink) button:first-child {
+    flex-basis: 100%;
+  }
+  .directory .row:has(.badgeLink) .btn,
+  .directory .badgeLink {
+    flex: 1;
+  }
+}
