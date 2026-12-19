@@ -108,6 +108,17 @@ app.use("/api/g/:id", async (req, res, next) => {
   req.me = me;
   next();
 });
+app.get("/api/g/:id/management", async (req, res) => {
+  const g = await db.group.findUnique({
+    where: { id: req.params.id },
+    select: { ownerId: true, revision: true, personal: true },
+  });
+  if (!g) return res.status(410).json({ error: "群組已刪除" });
+  res.json({
+    owner: !g.personal && g.ownerId === req.me.id,
+    revision: g.revision,
+  });
+});
 app.delete("/api/g/:id", async (req, res) => {
   const id = req.params.id,
     groupId = id;

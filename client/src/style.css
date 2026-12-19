@@ -541,3 +541,14 @@ strong small {
     height: 48%;
   }
 }
+.groupTools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: -6px 0 16px;
+}
+.groupTools .btn {
+  min-height: 40px;
+  padding: 8px 14px;
+}

@@ -1,3 +1,4 @@
+import { parseInvite, makeInvite } from "./invite";
 import { Preview } from "./Receipt";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -55,13 +56,6 @@ function forget(id) {
   localStorage.removeItem("current");
   location.replace("/");
 }
-function codeFrom(url) {
-  try {
-    return new URLSearchParams(new URL(url).hash.slice(1)).get("code") || "";
-  } catch {
-    return "";
-  }
-}
 function Line({ value }) {
   return (
     <a
@@ -74,7 +68,11 @@ function Line({ value }) {
     </a>
   );
 }
-const invite = new URLSearchParams(location.search).get("join");
+const originalLink = location.href;
+const { id: invite, code: initialCode } = parseInvite(originalLink);
+const alreadyJoined = groups.some((x) => x.id === invite);
+if (invite) history.replaceState(null, "", "/");
+
 function Art() {
   return (
     <svg
@@ -169,7 +167,34 @@ function App() {
     [tone, style] = useState("可愛"),
     [text, write] = useState(""),
     [amount, pay] = useState("");
-  const [inviteCode, setCode] = useState(codeFrom(location.href));
+  const [inviteCode, setCode] = useState(initialCode || "");
+  const [direct, setDirect] = useState(
+    Boolean(invite && initialCode && !alreadyJoined),
+  );
+  const [owners, setOwners] = useState({});
+  const [target, setTarget] = useState();
+  useEffect(() => {
+    if (modal !== "我的群組") return;
+    let live = true;
+    for (const x of saved().filter((x) => !x.personal && x.id !== g?.id)) {
+      api("g/" + x.id + "/management", undefined, "GET", x.secret)
+        .then((info) => {
+          if (live) setOwners((prev) => ({ ...prev, [x.id]: info }));
+        })
+        .catch((e) => {
+          if (live && e.status === 410)
+            setOwners((prev) => ({ ...prev, [x.id]: { deleted: true } }));
+        });
+    }
+    return () => {
+      live = false;
+    };
+  }, [modal, g?.id]);
+  function confirmRemoval(x, info) {
+    setTarget({ ...info, id: x.id, name: x.name, secret: x.secret });
+    show("刪除群組");
+  }
+
   const [month, changeMonth] = useState(monthKey(Date.now()));
   function monthKey(value) {
     return new Date(+new Date(value) + 28800000).toISOString().slice(0, 7);
@@ -216,6 +241,10 @@ function App() {
       catalog(await api("catalog"));
       const x = group || (await personal());
       choose(x);
+      if (alreadyJoined) {
+        localStorage.current = x.id;
+        toast("你已加入這個群組，已直接開啟。");
+      }
       set(await api("g/" + x.id, undefined, "GET", x.secret));
     });
   }, []);
@@ -323,7 +352,7 @@ function App() {
   );
   const balance = (m) =>
     g.net[m.id] > 0 ? "應收回" : g.net[m.id] < 0 ? "應付出" : "已平衡";
-  const inviteLink = location.origin + "/?join=" + g.id + "#code=" + g.code;
+  const inviteLink = makeInvite(location.origin, g.id, g.code);
   const summary = g.name + " 結算";
   const settle = page === "結算";
   const me = g.members.find((m) => m.id === g.me);
@@ -460,6 +489,24 @@ function App() {
             </button>
           )}
         </div>
+        {!g.personal && (
+          <div className="groupTools">
+            <button className="btn" onClick={() => show("我的群組")}>
+              <Users />
+              群組管理
+            </button>
+            {g.ownerId === g.me ? (
+              <button
+                className="btn red"
+                onClick={() => confirmRemoval(group, g)}
+              >
+                刪除群組
+              </button>
+            ) : (
+              <small>只有建立者可刪除群組</small>
+            )}
+          </div>
+        )}
         <div className="hero">
           <Art />
           <div className="relative">
@@ -697,32 +744,53 @@ function App() {
                     個人帳本
                   </button>
                 )}
-                {saved().map((x) => (
-                  <button
-                    className="row w-full"
-                    key={x.id}
-                    onClick={() => switchTo(x)}
-                  >
-                    {x.name}
-
-                    {x.id === g.id && <Check />}
-                  </button>
-                ))}
+                {saved().map((x) => {
+                  const info = x.id === g.id ? g : owners[x.id];
+                  const owns =
+                    !x.personal &&
+                    info &&
+                    (x.id === g.id ? g.ownerId === g.me : info.owner === true);
+                  return (
+                    <div className="row" key={x.id}>
+                      <button
+                        className="flex items-center text-left gap-2 flex-1"
+                        disabled={info?.deleted}
+                        onClick={() => switchTo(x)}
+                      >
+                        {x.name}
+                        {x.id === g.id && <Check />}
+                      </button>
+                      {info?.deleted ? (
+                        <button className="chip" onClick={() => forget(x.id)}>
+                          已刪除 · 移除紀錄
+                        </button>
+                      ) : owns ? (
+                        <button
+                          className="btn red"
+                          onClick={() => confirmRemoval(x, info)}
+                        >
+                          刪除群組
+                        </button>
+                      ) : !x.personal && info ? (
+                        <small>成員</small>
+                      ) : null}
+                    </div>
+                  );
+                })}
                 <div className="flex flex-wrap gap-2 mt-5">
                   <button className="btn mint" onClick={() => show("建立群組")}>
                     建立群組
                   </button>
-                  <button className="btn" onClick={() => show("加入群組")}>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setDirect(false);
+                      setCode("");
+                      show("加入群組");
+                    }}
+                  >
                     加入群組
                   </button>
-                  {!g.personal && g.ownerId === g.me && (
-                    <button
-                      className="btn red"
-                      onClick={() => show("刪除群組")}
-                    >
-                      刪除群組
-                    </button>
-                  )}
                 </div>
               </>
             )}
@@ -730,20 +798,30 @@ function App() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (e.target.confirmName.value !== g.name)
+                  if (e.target.confirmName.value.trim() !== target.name)
                     return toast("群組名稱不符");
                   run(async () => {
-                    await request("", { revision: g.revision }, "DELETE");
-                    forget(g.id);
+                    await api(
+                      "g/" + target.id,
+                      { revision: target.revision },
+                      "DELETE",
+                      target.secret,
+                    );
+                    localStorage.groups = JSON.stringify(
+                      saved().filter((x) => x.id !== target.id),
+                    );
+                    localStorage.current = target.id === g.id ? "" : g.id;
+                    location.replace("/");
                   });
                 }}
               >
                 <p>
-                  所有成員的帳目、還款和歷史紀錄都會永久刪除，無法復原。未結清{" "}
-                  {money(g.outstanding)}。
+                  所有成員的帳目、還款和歷史紀錄都會永久刪除，無法復原。
+                  {target.outstanding != null &&
+                    "未結清 " + money(target.outstanding)}
                 </p>
                 <label>
-                  輸入「{g.name}」確認
+                  輸入「{target.name}」確認
                   <input name="confirmName" required />
                 </label>
                 <button className="btn red">確認永久刪除</button>
@@ -752,6 +830,9 @@ function App() {
             {modal === "邀請成員" && (
               <>
                 <p>{inviteLink}</p>
+                <small>
+                  朋友開啟完整連結後，只需輸入暱稱。已加入的瀏覽器會直接開啟群組。
+                </small>
                 <p>
                   邀請碼　<b>{g.code}</b>
                 </p>
@@ -767,9 +848,10 @@ function App() {
                   const data = Object.fromEntries(new FormData(e.target));
                   run(async () => {
                     if (data.link) {
-                      data.id = new URL(data.link).searchParams.get("join");
+                      data.id = parseInvite(data.link).id;
+                      delete data.link;
                       if (!data.id) throw Error("請輸入完整連結");
-                      const old = groups.find((x) => x.id === data.id);
+                      const old = saved().find((x) => x.id === data.id);
                       if (old) return switchTo(old);
                     }
                     const x = await api("groups", data);
@@ -785,20 +867,28 @@ function App() {
                   </label>
                 ) : (
                   <>
-                    <label>
+                    {direct && (
+                      <p className="note">
+                        已帶入邀請碼 <b>{inviteCode}</b>，輸入暱稱即可加入。
+                      </p>
+                    )}
+                    <label hidden={direct}>
                       邀請連結
                       <input
                         name="link"
-                        type="url"
+                        type={direct ? "hidden" : "url"}
                         required
-                        defaultValue={invite ? location.href : ""}
-                        onChange={(e) => setCode(codeFrom(e.target.value))}
+                        defaultValue={direct ? originalLink : ""}
+                        onChange={(e) =>
+                          setCode(parseInvite(e.target.value).code || "")
+                        }
                       />
                     </label>
-                    <label>
+                    <label hidden={direct}>
                       邀請碼
                       <input
                         name="code"
+                        type={direct ? "hidden" : "text"}
                         value={inviteCode}
                         onChange={(e) => setCode(e.target.value)}
                         required

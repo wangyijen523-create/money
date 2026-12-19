@@ -26,6 +26,8 @@ await call(path, null, null, 403);
 await call("groups", { id: a.id, code: "wrong", nick: "乙" }, null, 400);
 const b = await call("groups", { id: a.id, code, nick: "乙" });
 const g = await call(path, null, b.secret);
+assert.equal((await call(path + "/management", null, a.secret)).owner, true);
+assert.equal((await call(path + "/management", null, b.secret)).owner, false);
 await call(
   path + "/expenses",
   {
