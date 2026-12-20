@@ -1,5 +1,11 @@
 # 債見！｜小團體分帳 PWA
 
+## 課程附件
+
+[作品授權與來源](docs/rights.md) · [測試與訪談同意單](docs/consent.md) · [AI 協作紀錄](docs/ai-log.md) · [套件授權原文](docs/notices.txt)
+
+本公開版只附空白確認欄。請將填寫後的授權與同意證明另行私下繳交。
+
 React 18、Vite、Tailwind CSS、Lucide React、Express、Multer、Prisma 6 與 PostgreSQL。只需一個 Node 服務，同源提供 REST API 與前端。所有金額以新台幣整數元儲存。
 
 ## 作業導讀
