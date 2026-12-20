@@ -1,0 +1,16 @@
+﻿分類代碼,名稱,收支
+salary,薪資,收入
+partTime,打工,收入
+allowance,生活費,收入
+award,獎學金,收入
+invest,投資收益,收入
+bonus,獎金,收入
+otherIncome,其他收入,收入
+food,餐飲,支出
+drink,飲料,支出
+paper,文具用品,支出
+ride,交通,支出
+stay,住宿,支出
+play,娛樂,支出
+shop,日用品,支出
+other,其他,支出

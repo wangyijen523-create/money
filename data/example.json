@@ -1,0 +1,11 @@
+{
+  "group": "期末聚餐",
+  "members": [{"id":"小明"},{"id":"小美"},{"id":"小華"}],
+  "expenses": [
+    {"name":"晚餐","payer":"小明","total":901,"mode":"平均","weights":{"小明":1,"小美":1,"小華":1}},
+    {"name":"飲料","payer":"小美","total":120,"mode":"金額","weights":{"小明":70,"小華":50}},
+    {"name":"車資","payer":"小華","total":150,"mode":"份數","weights":{"小明":1,"小美":2}}
+  ],
+  "payments": [{"from":"小美","to":"小明","amount":80}],
+  "expected": {"before":480,"after":400,"net":{"小明":400,"小美":-200,"小華":-200}}
+}

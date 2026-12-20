@@ -2,53 +2,40 @@
 
 React 18、Vite、Tailwind CSS、Lucide React、Express、Multer、Prisma 6 與 PostgreSQL。只需一個 Node 服務，同源提供 REST API 與前端。所有金額以新台幣整數元儲存。
 
-## 檔案樹
+## 作業導讀
 
-```text
-.
-├── .env.example
-├── .gitignore
-├── .github/workflows/ci.yml
-├── README.md
-├── package.json
-├── package-lock.json
-├── render.yaml
-├── client/
-│   ├── index.html
-│   ├── vite.config.js
-│   ├── public/
-│   │   ├── icon-192.png
-│   │   ├── icon-512.png
-│   │   ├── manifest.webmanifest
-│   │   └── sw.js
-│   └── src/
-│       ├── main.jsx
-│       ├── Receipt.jsx
-│       ├── Entry.jsx
-│       ├── budget.js
-│       ├── Budget.jsx
-│       ├── invite.js
-│       ├── cards.js
-│       └── style.css
-└── server/
-    ├── index.js
-    ├── ai.js
-    ├── settlement.js
-    ├── settlement.test.js
-    ├── budget.test.js
-    ├── invite.test.js
-    ├── integration.js
-    └── prisma/
-        ├── schema.prisma
-        ├── seed.js
-        └── migrations/
-            ├── migration_lock.toml
-            ├── 001_init/migration.sql
-            ├── 002_personal/migration.sql
-            ├── 003_receipts/migration.sql
-            ├── 004_leave/migration.sql
-            └── 005_budget/migration.sql
+[線上操作](https://zhaijian.onrender.com/) · 程式基準版本 8257e1a
+
+大學生聚餐常由不同人先墊錢，且每筆消費的參與者不一定相同。「債見」會依各筆分攤與還款紀錄計算每人的淨額，並將本人負擔的金額計入個人收支。
+
+| 項目 | 檔案與用途 |
+|---|---|
+| 前端程式 | client/src/main.jsx 為主畫面，Entry.jsx 處理帳目，Budget.jsx 顯示統計 |
+| 後端程式 | server/index.js 處理 API，server/settlement.js 計算分攤與結算，server/ai.js 串接選用的 AI 服務 |
+| 資料庫 | server/prisma/schema.prisma 定義資料表，migrations/ 建表及升級，seed.js 建立預設類別 |
+| 分類資料 | [categories.csv](data/categories.csv) 收錄 7 種收入和 8 種支出類別，可用 Excel 開啟 |
+| 測試資料 | [example.json](data/example.json) 收錄虛構成員、三筆消費、一次部分還款及預期結果 |
+| 測試程式 | [check.js](data/check.js) 直接使用網站分帳函數驗算，另有 server/*.test.js 自動化測試 |
+
+## 快速驗算（只需 Node.js 22）
+
+解壓後在 package.json 所在目錄執行下列指令。此步驟不用安裝套件、啟動資料庫或設定 AI 金鑰。
+
+```sh
+node data/check.js
 ```
+
+範例中 payer 為付款人，total 為總額，weights 的鍵是參與成員，值依模式表示參與、指定金額或份數。payments 的 from 是還款人，to 是收款人，amount 是還款金額。
+
+| 消費 | 付款人 | 小明負擔 | 小美負擔 | 小華負擔 |
+|---|---|---:|---:|---:|
+| 晚餐 901 元，平均分攤 | 小明 | 301 | 300 | 300 |
+| 飲料 120 元，指定金額 | 小美 | 70 | 0 | 50 |
+| 車資 150 元，按 1 比 2 | 小華 | 50 | 100 | 0 |
+
+小明先墊付 901 元，扣除自己負擔的 421 元，應收 480 元。小美先還 80 元後，小美、小華各需再付小明 200 元。正數表示應收，負數表示應付。程式會檢查還款前後總額與每人淨額，成功時顯示「驗算通過」。
+
+範例僅供離線驗算，不會寫入網站。資料來自專案預設分類與人工設計的虛構案例，不含真實帳目、收據、訪談紀錄或使用者憑證。完整網站啟動方式如下。
 
 ## 本機啟動
 
