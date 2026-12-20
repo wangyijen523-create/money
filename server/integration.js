@@ -24,7 +24,16 @@ const a = await call("groups", { name: "測試", nick: "甲" }),
 const { code, me } = await call(path, null, a.secret);
 await call(path, null, null, 403);
 await call("groups", { id: a.id, code: "wrong", nick: "乙" }, null, 400);
-const b = await call("groups", { id: a.id, code, nick: "乙" });
+await call("groups", { code: "invalid", nick: "乙" }, null, 400);
+assert.deepEqual(await call("groups", { code, nick: "甲", knownIds: [a.id] }), {
+  id: a.id,
+  existing: true,
+});
+const b = await call("groups", {
+  code: " " + code.toLowerCase() + " ",
+  nick: "乙",
+});
+assert.equal(b.id, a.id);
 const g = await call(path, null, b.secret);
 assert.equal((await call(path + "/management", null, a.secret)).owner, true);
 assert.equal((await call(path + "/management", null, b.secret)).owner, false);

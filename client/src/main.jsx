@@ -655,7 +655,7 @@ function App() {
                 我的群組
               </h2>
               <p>
-                和朋友分帳，先建立群組或用邀請連結加入。點選群組名稱就能記帳、結算和追蹤還款。
+                和朋友分帳，先建立群組或用邀請碼加入。點選群組名稱就能記帳、結算和追蹤還款。
               </p>
               {groupList(true)}
             </section>
@@ -1145,6 +1145,9 @@ function App() {
                 <p>
                   邀請碼　<b>{g.code}</b>
                 </p>
+                <button className="btn" onClick={() => copy(g.code)}>
+                  複製邀請碼
+                </button>
                 <button className="btn mint" onClick={() => copy(inviteLink)}>
                   複製邀請連結
                 </button>
@@ -1156,14 +1159,18 @@ function App() {
                   e.preventDefault();
                   const data = Object.fromEntries(new FormData(e.target));
                   run(async () => {
-                    if (data.link) {
-                      data.id = parseInvite(data.link).id;
-                      delete data.link;
-                      if (!data.id) throw Error("請輸入完整連結");
-                      const old = saved().find((x) => x.id === data.id);
-                      if (old) return switchTo(old);
+                    if (modal === "加入群組") {
+                      if (direct) data.id = invite;
+                      data.knownIds = saved()
+                        .filter((x) => !x.personal)
+                        .map((x) => x.id);
                     }
                     const x = await api("groups", data);
+                    if (x.existing) {
+                      const old = saved().find((item) => item.id === x.id);
+                      if (!old) throw Error("請重新加入群組");
+                      return switchTo(old);
+                    }
                     localStorage.groups = JSON.stringify([...saved(), x]);
                     switchTo(x);
                   });
@@ -1182,21 +1189,11 @@ function App() {
                       </p>
                     )}
                     <label hidden={direct}>
-                      邀請連結
-                      <input
-                        name="link"
-                        type={direct ? "hidden" : "url"}
-                        required
-                        defaultValue={direct ? originalLink : ""}
-                        onChange={(e) =>
-                          setCode(parseInvite(e.target.value).code || "")
-                        }
-                      />
-                    </label>
-                    <label hidden={direct}>
                       邀請碼
                       <input
                         name="code"
+                        placeholder="輸入 6 碼邀請碼"
+                        autoCapitalize="characters"
                         type={direct ? "hidden" : "text"}
                         value={inviteCode}
                         onChange={(e) => setCode(e.target.value)}

@@ -40,25 +40,38 @@ app.post(
   rateLimit({ windowMs: 60000, limit: 30 }),
   async (req, res) => {
     const { id, code, name, nick } = req.body,
+      joining = id !== undefined || code !== undefined,
       secret = token();
     const member = await db.$transaction(async (tx) => {
       let group;
-      if (id) {
-        check(typeof id === "string" && typeof code === "string");
-        group = await tx.group.findUnique({ where: { id } });
+      if (joining) {
+        check(typeof code === "string" && code.trim(), "請輸入邀請碼");
+        const normalized = code.trim().toUpperCase();
+        check(id === undefined || (typeof id === "string" && id));
+        group = await tx.group.findUnique({
+          where: id ? { id } : { code: normalized },
+        });
         check(
           group &&
             !group.demo &&
             !group.personal &&
-            [group.code, group.legacyCode].includes(code.trim().toUpperCase()),
-          "連結或邀請碼錯誤",
+            (group.code === normalized ||
+              (id && group.legacyCode === normalized)),
+          "邀請碼無效，請向群組成員確認",
         );
+        if (
+          Array.isArray(req.body.knownIds) &&
+          req.body.knownIds.includes(group.id)
+        )
+          return { id: group.id, existing: true };
         await tx.group.update({
-          where: { id },
+          where: { id: group.id },
           data: { revision: { increment: 1 } },
         });
         check(
-          occupied(await tx.group.findUnique({ where: { id }, include })) < 16,
+          occupied(
+            await tx.group.findUnique({ where: { id: group.id }, include }),
+          ) < 16,
           "群組已滿",
         );
       } else
@@ -72,7 +85,7 @@ app.post(
       const member = await tx.member.create({
         data: { name: label(nick), secret, groupId: group.id },
       });
-      if (!id)
+      if (!joining)
         await tx.group.update({
           where: { id: group.id },
           data: { ownerId: member.id },
@@ -114,7 +127,7 @@ app.use("/api/g/:id", async (req, res, next) => {
   if (me?.leftAt) return res.status(410).json({ error: "你已退出群組" });
   if (!me && auth && !(await db.group.findUnique({ where: { id } })))
     return res.status(410).json({ error: "群組已刪除" });
-  if (!me) return res.status(403).json({ error: "請使用邀請連結加入" });
+  if (!me) return res.status(403).json({ error: "請使用邀請碼或邀請連結加入" });
   req.me = me;
   next();
 });
